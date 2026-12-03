@@ -135,5 +135,3 @@ body {
 .projector {
   font-size: clamp(20px, 1.9vw, 34px);
 }
-
-.cover-hero { background-image: radial-gradient(circle at 78% 25%,rgba(139,92,246,.40),transparent 38%), radial-gradient(circle at 15% 85%,rgba(59,130,246,.32),transparent 45%), linear-gradient(125deg,#071637 0%,#173477 50%,#36136c 100%); }

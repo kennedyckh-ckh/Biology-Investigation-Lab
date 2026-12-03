@@ -2,7 +2,6 @@
 import { useState } from "react";
 import { api, usePoll, ApiError } from "@/lib/client/api";
 import { EntryBody, TagBadge, Spinner, ErrorBox, Empty, useToast } from "@/components/ui";
-import { PEER_REACTIONS, type PeerReaction } from "@/lib/constants";
 import { ReactionIcon } from "@/components/reaction-icon";
 import { rankSharedResponses, type ReactionOrder } from "@/lib/reaction-ranking";
 import type { SessionDetail, TEntry } from "./types";
@@ -31,9 +30,6 @@ export function Sharing({ session, onSaved }: { session: SessionDetail; onSaved:
   const toast = useToast();
   const { data, error, loading, refresh } = usePoll<SharesResp>(`/teacher/sessions/${session.id}/shares`, 6000);
   const archived = session.status === "archived";
-  const [chosen,setChosen] = useState<PeerReaction[]>(session.enabledReactions ?? ["like","heart"]);
-  const [groupOn,setGroupOn] = useState(session.groupSubmissionEnabled !== false);
-  async function saveOptions() { try { await api("PATCH", `/teacher/sessions/${session.id}`, { enabledReactions: chosen, groupSubmissionEnabled: groupOn }); toast("Peer reactions and submission settings saved"); onSaved(); refresh(); } catch(e) { toast((e as ApiError).message,"err"); } }
   const [order, setOrder] = useState<ReactionOrder>("shared");
   const ranked = rankSharedResponses(data?.shares ?? [], order);
 
@@ -66,13 +62,6 @@ export function Sharing({ session, onSaved }: { session: SessionDetail; onSaved:
 
   return (
     <div className="space-y-6">
-      <section className="card space-y-3">
-        <h3 className="font-bold text-blue-950">Peer reactions and submissions</h3>
-        <p className="text-sm text-slate-600">Select the reactions students can use on shared responses. Selecting a reaction again removes it.</p>
-        <div className="flex flex-wrap gap-3">{PEER_REACTIONS.map(r=><label key={r.key} className="flex items-center gap-2 rounded-lg border border-slate-200 p-2 text-sm"><input type="checkbox" checked={chosen.includes(r.key)} disabled={archived} onChange={ev=>setChosen(cur=>ev.target.checked?[...cur,r.key]:cur.filter(x=>x!==r.key))}/>{r.emoji} {r.label}</label>)}</div>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={groupOn} disabled={archived} onChange={ev=>setGroupOn(ev.target.checked)}/>Allow group submissions (individual submission is always available)</label>
-        <button className="btn-primary" disabled={archived} onClick={saveOptions}>Save reaction and submission settings</button>
-      </section>
       <section className="card flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-xl">
           <h3 className="text-lg font-bold">Anonymised class sharing</h3>

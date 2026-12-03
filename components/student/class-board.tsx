@@ -5,11 +5,10 @@ import { EnlargeView, EntryBody, TagBadge, Spinner, ErrorBox, Empty, useToast, t
 import { AiView, type AiContent } from "@/components/ai-view";
 import { ReactionIcon } from "@/components/reaction-icon";
 import { partIcon, WorkspaceHeading, WorkspaceIcon } from "@/components/workspace-icon";
-import { PEER_REACTIONS, type PeerReaction } from "@/lib/constants";
+import type { PeerReaction } from "@/lib/constants";
 
 interface ClassResp {
   anonymised: boolean;
-  enabledReactions: PeerReaction[];
   shares: {
     shareId: number;
     entryId: number;
@@ -20,7 +19,7 @@ interface ClassResp {
     hasImage: boolean;
     table: TableData | null;
     canReact: boolean;
-    reactions: Record<PeerReaction,number> & { mine: PeerReaction | null };
+    reactions: { like: number; heart: number; mine: PeerReaction | null };
     critiques: { id: number; promptLabel: string; body: string; mine: boolean; authorLabel: string }[];
   }[];
   ai: { id: number; kind: string; part: number; content: AiContent }[];
@@ -75,7 +74,7 @@ export function ClassBoard({ previewEndpoint }: { previewEndpoint?: string } = {
         ) : (
           <div className="grid gap-4 lg:grid-cols-2">
             {data.shares.map((s) => (
-              <ShareCard key={s.shareId} s={s} enabled={data.enabledReactions ?? ["like","heart"]} prompts={data.promptsByPart?.[s.part] ?? data.prompts} readOnly={!!previewEndpoint} onChanged={refresh} onReaction={(reactions) => {
+              <ShareCard key={s.shareId} s={s} prompts={data.promptsByPart?.[s.part] ?? data.prompts} readOnly={!!previewEndpoint} onChanged={refresh} onReaction={(reactions) => {
                 setData((current) => current && { ...current, shares: current.shares.map((item) => item.shareId === s.shareId ? { ...item, reactions } : item) });
               }} />
             ))}
@@ -86,8 +85,7 @@ export function ClassBoard({ previewEndpoint }: { previewEndpoint?: string } = {
   );
 }
 
-function ShareCard({ s, enabled, prompts, readOnly, onChanged, onReaction }: {
-  enabled: PeerReaction[];
+function ShareCard({ s, prompts, readOnly, onChanged, onReaction }: {
   s: ClassResp["shares"][number]; prompts: ClassResp["prompts"]; onChanged: () => void;
   readOnly: boolean;
   onReaction: (r: ClassResp["shares"][number]["reactions"]) => void;
@@ -139,10 +137,10 @@ function ShareCard({ s, enabled, prompts, readOnly, onChanged, onReaction }: {
       </EnlargeView>
       {!readOnly && s.canReact ? (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Reactions">
-          {PEER_REACTIONS.filter(r=>enabled.includes(r.key)).map(({key,emoji,label}) => (
-            <button key={key} type="button" className={`btn-ghost min-h-11 ${s.reactions.mine === key ? "bg-violet-100 text-violet-900 ring-2 ring-violet-400" : ""}`}
-              aria-label={`${label} ${s.reactions[key]}`} aria-pressed={s.reactions.mine === key} disabled={reacting} onClick={() => react(key)}>
-              <span aria-hidden="true">{emoji}</span> {label} <span className="tabular-nums">{s.reactions[key]}</span>
+          {(["like", "heart"] as const).map((reaction) => (
+            <button key={reaction} type="button" className={`btn-ghost min-h-11 ${s.reactions.mine === reaction ? (reaction === "like" ? "bg-amber-50 text-amber-800" : "bg-rose-50 text-rose-700") : ""}`}
+              aria-label={`${reaction === "like" ? "Star" : "Heart"} ${s.reactions[reaction]}`} aria-pressed={s.reactions.mine === reaction} disabled={reacting} onClick={() => react(reaction)}>
+              <ReactionIcon reaction={reaction} filled={s.reactions.mine === reaction} /> <span className="tabular-nums">{s.reactions[reaction]}</span>
             </button>
           ))}
         </div>

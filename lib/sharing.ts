@@ -1,13 +1,12 @@
 import { all, get, num, type Row } from "./db";
 import { toDto } from "./entries";
-import { PEER_REACTIONS, type CritiquePrompt, type PeerReaction } from "./constants";
-export function enabledReactions(session: Row): PeerReaction[] { const allowed = PEER_REACTIONS.map(r=>r.key); try { const v=JSON.parse(String(session.peer_reactions_json ?? '["like","heart"]')); return Array.isArray(v) ? v.filter((x:unknown):x is PeerReaction=>allowed.includes(x as PeerReaction)) : ["like","heart"]; } catch {return ["like","heart"];}}
+import type { CritiquePrompt, PeerReaction } from "./constants";
 
 const BASE =
   "SELECT e.*, s.name AS s_name, s.class AS s_class, s.class_no AS s_class_no FROM entries e JOIN students s ON s.id=e.student_id WHERE e.id=?";
 
 export function reactionsFor(shareId: number, viewer?: number) {
-  const counts: Record<PeerReaction,number> = { like: 0, heart: 0, question: 0, thumb: 0, idea: 0, clap: 0 };
+  const counts = { like: 0, heart: 0 };
   for (const r of all("SELECT reaction, COUNT(*) AS n FROM share_reactions WHERE share_id=? GROUP BY reaction", shareId)) {
     counts[r.reaction as PeerReaction] = num(r.n);
   }
@@ -33,7 +32,6 @@ export function classBoardFor(session: Row, viewerStudentId?: number) {
   return {
     anonymised: !!num(session.anonymise_sharing),
     shares: publishedShares(session, viewerStudentId, promptLists),
-    enabledReactions: enabledReactions(session),
     ai: publishedAi(num(session.id)),
     // Keep the old global list for older clients, not for the stage-specific UI.
     prompts: critiquePromptsOf(session).filter((p) => p.enabled),

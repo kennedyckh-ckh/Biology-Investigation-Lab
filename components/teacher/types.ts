@@ -21,10 +21,6 @@ export interface SessionDetail {
   joinCode: string;
   status: "active" | "archived";
   anonymiseSharing: boolean;
-  groupSubmissionEnabled: boolean;
-  enabledReactions: import("@/lib/constants").PeerReaction[];
-  groupSubmissionEnabled: boolean;
-  enabledReactions: import("@/lib/constants").PeerReaction[];
   critiquePrompts: { key: string; label: string; enabled: boolean }[];
   entryTags: string[];
   designTagHints: DesignTagHint[];

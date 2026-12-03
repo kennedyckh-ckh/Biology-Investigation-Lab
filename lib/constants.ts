@@ -14,8 +14,7 @@ export const TAGS = [
   "Improvement",
 ] as const;
 export type Tag = (typeof TAGS)[number];
-export const PEER_REACTIONS = [{key:"like",emoji:"⭐",label:"Star"},{key:"heart",emoji:"❤️",label:"Heart"},{key:"question",emoji:"❓",label:"Question"},{key:"thumb",emoji:"👍",label:"Thumbs up"},{key:"idea",emoji:"💡",label:"Interesting"},{key:"clap",emoji:"👏",label:"Applause"}] as const;
-export type PeerReaction = (typeof PEER_REACTIONS)[number]["key"];
+export type PeerReaction = "like" | "heart";
 export interface InstructionFile { name: string; size: number; url: string; previewUrl: string | null }
 export interface InstructionBlock { id: string; title: string; text: string; webLink: string; questions: string[]; attachment?: InstructionFile | null; pdf?: InstructionFile | null }
 export interface DesignTagHint { tag: string; hint: string }

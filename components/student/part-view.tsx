@@ -164,7 +164,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   const individual = data?.individualSubmission ?? info.individualSubmission;
   const groupSubmitted = sub.status === "submitted";
   const ownSubmitted = individual?.status === "submitted";
-  const readOnly = (info.groupSubmissionEnabled !== false && groupSubmitted) || ownSubmitted || timeUp;
+  const readOnly = groupSubmitted || ownSubmitted || timeUp;
 
   async function submitOwn() {
     setIndividualBusy(true);
@@ -374,11 +374,11 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
               Submit my work…
             </button>
           )}
-          {info.groupSubmissionEnabled !== false && (groupSubmitted ? <span className="badge bg-emerald-100 text-emerald-800">Group submitted</span> : (
+          {groupSubmitted ? <span className="badge bg-emerald-100 text-emerald-800">Group submitted</span> : (
             <button className="btn-ghost" disabled={unsaved || !data || entryCount === 0 || timeUp} onClick={() => setShowSubmit(true)}>
               Submit as a group…
             </button>
-          ))}
+          )}
         </div>
       </div>
 
