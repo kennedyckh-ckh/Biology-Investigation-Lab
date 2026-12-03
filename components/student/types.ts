@@ -22,6 +22,8 @@ export interface Submission {
 export interface PartInfo {
   part: number;
   title: string;
+  groupSubmissionEnabled?: boolean;
+  groupSubmissionEnabled?: boolean;
   locked: boolean;
   instructions?: string;
   instructionBlocks?: InstructionBlock[];

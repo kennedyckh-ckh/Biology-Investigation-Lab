@@ -107,12 +107,12 @@ export default function Home() {
       <main>
         <div className="cover-hero relative isolate overflow-hidden text-white">
           <HeroBackdrop className="pointer-events-none absolute inset-0 -z-10 h-full w-full text-blue-300/15" />
-          <div className="mx-auto grid max-w-6xl gap-x-14 gap-y-7 px-4 pt-8 pb-12 sm:px-8 sm:pt-12 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:pt-16 lg:pb-20">
+          <div className="mx-auto grid max-w-6xl gap-x-14 gap-y-7 px-4 pt-8 pb-12 sm:px-8 sm:pt-12 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:pt-16 lg:pb-24">
             <div className="min-w-0 lg:col-start-1 lg:row-start-1 lg:self-end">
               <p className="inline-flex items-center gap-2 rounded-full border border-blue-400/40 bg-blue-900/60 px-3 py-1 text-xs font-semibold tracking-[0.12em] text-blue-100 uppercase">
                 <WorkspaceIcon name="enact" /> Biology inquiry workspace
               </p>
-              <h1 className="mt-4 text-[2.35rem] leading-[1.04] font-bold tracking-tight text-white sm:text-[3.4rem] lg:text-[3.9rem]">
+              <h1 className="mt-4 text-[2.35rem] leading-[1.04] font-bold tracking-tight text-white sm:text-[3.4rem] lg:text-[4.4rem]">
                 Scientific<br />Investigations
               </h1>
               <p className="mt-4 max-w-[38ch] text-base leading-relaxed text-blue-100 sm:text-lg">
@@ -142,33 +142,6 @@ export default function Home() {
           </div>
         </div>
 
-        <section aria-labelledby="inquiry-stages" className="mx-auto grid max-w-6xl items-center gap-8 px-4 py-12 sm:px-8 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12 lg:py-16">
-          <div className="mx-auto w-full max-w-md lg:max-w-none">
-            <InquiryCycle className="h-auto w-full" />
-          </div>
-          <div className="min-w-0">
-            <p className="text-xs font-semibold tracking-[0.14em] text-blue-700 uppercase">How an investigation unfolds</p>
-            <h2 id="inquiry-stages" className="mt-2 text-2xl font-bold tracking-tight text-blue-950 sm:text-3xl">The investigation cycle</h2>
-            <p className="mt-2 max-w-[52ch] text-sm leading-relaxed text-slate-600 sm:text-base">
-              Each session has three parts. Your teacher opens them one at a time, and the evidence you gather links all three.
-            </p>
-            <ol className="mt-6 space-y-3">
-              {INQUIRY_STAGES.map((stage, i) => {
-                const Scene = [DesignScene, EnactScene, ReflectScene][i];
-                return (
-                  <li key={stage.title} className="flex items-center gap-4 rounded-2xl border border-blue-100 bg-white p-3 shadow-xs shadow-blue-950/5 sm:p-4">
-                    <span className="grid h-18 w-18 shrink-0 place-items-center rounded-xl bg-blue-50 sm:h-20 sm:w-20"><Scene className="h-15 w-15 sm:h-17 sm:w-17" /></span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold tracking-wide text-blue-700 uppercase">Part {i + 1}</p>
-                      <p className="text-base font-semibold text-blue-950">{stage.title}</p>
-                      <p className="mt-0.5 text-sm leading-snug text-slate-600">{stage.desc}</p>
-                    </div>
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
-        </section>
       </main>
       <footer className="border-t border-slate-200 bg-white">
         <p className="mx-auto max-w-6xl px-4 py-5 text-xs text-slate-500 sm:px-8">Innovations in Biology Investigations · Scientific Investigations platform</p>

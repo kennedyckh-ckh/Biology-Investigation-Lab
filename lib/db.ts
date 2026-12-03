@@ -272,7 +272,7 @@ CREATE TABLE IF NOT EXISTS critiques(
 CREATE TABLE IF NOT EXISTS share_reactions(
   share_id INTEGER NOT NULL REFERENCES shares(id) ON DELETE CASCADE,
   student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-  reaction TEXT NOT NULL CHECK(reaction IN ('like','heart')),
+  reaction TEXT NOT NULL,
   PRIMARY KEY(share_id, student_id)
 );
 CREATE TABLE IF NOT EXISTS ai_outputs(
@@ -380,6 +380,13 @@ function migrate(db: DB) {
   if (!sessionCols.has("qa_open")) db.exec("ALTER TABLE sessions ADD COLUMN qa_open INTEGER NOT NULL DEFAULT 1");
   // Optional email a student chooses to give so the teacher can send them their files later.
   if (!cols.has("email")) db.exec("ALTER TABLE students ADD COLUMN email TEXT NOT NULL DEFAULT ''");
+  // Older databases restricted reactions to star and heart. Rebuild that table without losing votes.
+  const reactionSql = String(db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='share_reactions'").get()?.sql ?? "");
+  if (reactionSql.includes("CHECK(reaction IN")) {
+    db.exec("BEGIN IMMEDIATE; CREATE TABLE share_reactions_new(share_id INTEGER NOT NULL REFERENCES shares(id) ON DELETE CASCADE, student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE, reaction TEXT NOT NULL, PRIMARY KEY(share_id,student_id)); INSERT INTO share_reactions_new SELECT share_id,student_id,reaction FROM share_reactions; DROP TABLE share_reactions; ALTER TABLE share_reactions_new RENAME TO share_reactions; COMMIT;");
+  }
+  if (!sessionCols.has("group_submission_enabled")) db.exec("ALTER TABLE sessions ADD COLUMN group_submission_enabled INTEGER NOT NULL DEFAULT 1");
+  if (!sessionCols.has("peer_reactions_json")) db.exec("ALTER TABLE sessions ADD COLUMN peer_reactions_json TEXT NOT NULL DEFAULT '[\"like\",\"heart\"]'");
   // Which groups a comparison or discussion draft covered (null = all groups).
   const aiCols = new Set(db.prepare("PRAGMA table_info(ai_outputs)").all().map((c) => String(c.name)));
   if (!aiCols.has("group_ids_json")) db.exec("ALTER TABLE ai_outputs ADD COLUMN group_ids_json TEXT");

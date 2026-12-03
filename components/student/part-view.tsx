@@ -374,11 +374,11 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
               Submit my work…
             </button>
           )}
-          {groupSubmitted ? <span className="badge bg-emerald-100 text-emerald-800">Group submitted</span> : (
+          {info.groupSubmissionEnabled !== false && (groupSubmitted ? <span className="badge bg-emerald-100 text-emerald-800">Group submitted</span> : (
             <button className="btn-ghost" disabled={unsaved || !data || entryCount === 0 || timeUp} onClick={() => setShowSubmit(true)}>
               Submit as a group…
             </button>
-          )}
+          ))}
         </div>
       </div>
 

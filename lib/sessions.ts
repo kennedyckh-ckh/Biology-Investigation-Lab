@@ -252,7 +252,8 @@ function copySessionDesign(sourceId: number, teacherId: number, title: string, o
         const copy = copyFile(f.storage_name);
         if (copy) run("INSERT INTO extra_instruction_files(session_id,part,kind,task_id,storage_name,name,size) VALUES(?,?,?,?,?,?,?)", sid, num(f.part), String(f.kind), String(f.task_id), copy, String(f.name), num(f.size));
       }
-      run("INSERT INTO groups(session_id,name,pin,seat_cap) SELECT ?,name,pin,seat_cap FROM groups WHERE session_id=? ORDER BY id", sid, sourceId);
+      run("UPDATE sessions SET group_submission_enabled=?, peer_reactions_json=? WHERE id=?", src.group_submission_enabled ?? 1, src.peer_reactions_json ?? '["like","heart"]', sid);
+  run("INSERT INTO groups(session_id,name,pin,seat_cap) SELECT ?,name,pin,seat_cap FROM groups WHERE session_id=? ORDER BY id", sid, sourceId);
       return sid;
     });
   } catch (error) {

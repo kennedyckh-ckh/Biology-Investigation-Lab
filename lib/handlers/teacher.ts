@@ -3,7 +3,8 @@ import { all, get, run, tx, now, num, audit, type Row } from "../db";
 import { requireTeacher, ownSession, ownSetupSession, ownGroup, mustBeActive, submissionInfo, individualSubmissionInfo, onlineEditors } from "../authz";
 import { createSession, cloneSession, partConfig, setQuestions, activeGroupIds, entryTagsFor, designHintsFor, designHintsVisible, instructionBlocksFor, studentPart, touchDesignTemplate, ensureDesignSession, saveTagHints, setTagHintsVisible, tagHintsFor, tagHintsVisible } from "../sessions";
 import { entriesWhere, deleteImageFile } from "../entries";
-import { classBoardFor, critiquePromptsOf, stageCritiquePrompts, reactionsFor } from "../sharing";
+import { classBoardFor, critiquePromptsOf, stageCritiquePrompts, reactionsFor, enabledReactions } from "../sharing";
+import { PEER_REACTIONS } from "../constants";
 import { LIMITS, PART_TITLES, ONLINE_WINDOW_MS, DEFAULT_CRITIQUE_PROMPTS, type InstructionBlock } from "../constants";
 import { randomUUID } from "node:crypto";
 import { attachmentInfo, attachmentRow, downloadExtraFile, downloadInstructionFile, extraInfo, extraRow, receiveInstructionFile, removeInstructionFile, uploadsInProgress, type ExtraKind } from "../instruction-files";
@@ -104,6 +105,8 @@ function sessionDetail(s: Row) {
     joinCode: s.join_code,
     status: s.status,
     anonymiseSharing: !!num(s.anonymise_sharing),
+    groupSubmissionEnabled: s.group_submission_enabled === undefined ? true : !!num(s.group_submission_enabled),
+    enabledReactions: enabledReactions(s),
     critiquePrompts: critiquePromptsOf(s),
     entryTags: entryTagsFor(sid),
     designTagHints: designHintsFor(sid),
@@ -220,6 +223,8 @@ function updateSessionSettings(ctx: Ctx) {
       );
     } else {
       if ("title" in b) run("UPDATE sessions SET title=? WHERE id=?", str(b.title, 150, "Session title"), sid);
+      if ("groupSubmissionEnabled" in b) run("UPDATE sessions SET group_submission_enabled=? WHERE id=?", b.groupSubmissionEnabled === true ? 1 : 0, sid);
+      if ("enabledReactions" in b) { const allowed=PEER_REACTIONS.map(r=>r.key); if (!Array.isArray(b.enabledReactions) || b.enabledReactions.some((r:unknown)=>!allowed.includes(r as typeof allowed[number]))) throw bad("Invalid peer reactions"); run("UPDATE sessions SET peer_reactions_json=? WHERE id=?", JSON.stringify([...new Set(b.enabledReactions)]), sid); }
       if ("anonymiseSharing" in b) run("UPDATE sessions SET anonymise_sharing=? WHERE id=?", b.anonymiseSharing ? 1 : 0, sid);
       if ("aiCriteria" in b) run("UPDATE sessions SET ai_criteria=? WHERE id=?", str(b.aiCriteria, 2000, "AI criteria", { optional: true }), sid);
       if (promptsJson !== undefined) run("UPDATE sessions SET critique_prompts_json=? WHERE id=?", promptsJson, sid);

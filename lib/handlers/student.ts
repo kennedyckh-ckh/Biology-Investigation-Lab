@@ -12,7 +12,7 @@ import {
 } from "../authz";
 import { entriesWhere, validateTag, validateTable, saveImage, deleteImageFile, readImage } from "../entries";
 import { entryTagsFor, studentPart } from "../sessions";
-import { classBoardFor, critiquePromptsOf, reactionsFor } from "../sharing";
+import { classBoardFor, critiquePromptsOf, reactionsFor, enabledReactions } from "../sharing";
 import { attachmentRow, downloadExtraFile, downloadInstructionFile, extraRow } from "../instruction-files";
 import { LIMITS, PART_TITLES, ONLINE_WINDOW_MS } from "../constants";
 import { assertTimeLeft } from "../timers";
@@ -30,8 +30,9 @@ route("GET", "/student/state", (ctx) => {
       const base = studentPart(sid, part);
       if (!base || base.locked) return base;
       return {
-        ...base,
-        submission: submissionInfo(gid, part),
+          ...base,
+          groupSubmissionEnabled: sc.session.group_submission_enabled === undefined ? true : !!num(sc.session.group_submission_enabled),
+          submission: submissionInfo(gid, part),
         individualSubmission: individualSubmissionInfo(num(sc.student.id), part),
         entryCount: num(get("SELECT COUNT(*) AS n FROM entries WHERE group_id=? AND part=? AND deleted_at IS NULL", gid, part)!.n),
       };
@@ -222,6 +223,8 @@ route("GET", "/student/submit-check", (ctx) => {
 
 route("POST", "/student/submit", (ctx) => {
   const sc = requireStudent(ctx);
+  if (sc.session.group_submission_enabled !== undefined && !Number(sc.session.group_submission_enabled)) throw forbidden("Group submission disabled. Submit individually instead.");
+  if (sc.session.group_submission_enabled !== undefined && !Number(sc.session.group_submission_enabled)) throw forbidden("Group submission disabled. Submit individually instead.");
   const b = ctx.body || {};
   const part = partNo(b.part);
   if (b.confirm !== true) throw bad("Please confirm the submission", "confirm_required");
@@ -315,7 +318,7 @@ route("PUT", "/student/shares/:id/reaction", (ctx) => {
   if (num(share.student_id) === studentId) throw forbidden("You can only react to classmates' responses.");
   const reaction = ctx.body?.reaction;
   if (reaction === null) run("DELETE FROM share_reactions WHERE share_id=? AND student_id=?", id, studentId);
-  else if (reaction === "like" || reaction === "heart") {
+  else if (enabledReactions(sc.session).includes(reaction)) {
     run("INSERT INTO share_reactions(share_id,student_id,reaction) VALUES(?,?,?) ON CONFLICT(share_id,student_id) DO UPDATE SET reaction=excluded.reaction", id, studentId, reaction);
   } else throw bad("Choose Like or Heart.");
   return { reactions: reactionsFor(id, studentId) };
