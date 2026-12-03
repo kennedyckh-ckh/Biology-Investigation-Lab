@@ -164,7 +164,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   const individual = data?.individualSubmission ?? info.individualSubmission;
   const groupSubmitted = sub.status === "submitted";
   const ownSubmitted = individual?.status === "submitted";
-  const readOnly = groupSubmitted || ownSubmitted || timeUp;
+  const readOnly = (info.groupSubmissionEnabled !== false && groupSubmitted) || ownSubmitted || timeUp;
 
   async function submitOwn() {
     setIndividualBusy(true);

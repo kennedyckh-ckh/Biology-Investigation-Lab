@@ -224,7 +224,6 @@ route("GET", "/student/submit-check", (ctx) => {
 route("POST", "/student/submit", (ctx) => {
   const sc = requireStudent(ctx);
   if (sc.session.group_submission_enabled !== undefined && !Number(sc.session.group_submission_enabled)) throw forbidden("Group submission disabled. Submit individually instead.");
-  if (sc.session.group_submission_enabled !== undefined && !Number(sc.session.group_submission_enabled)) throw forbidden("Group submission disabled. Submit individually instead.");
   const b = ctx.body || {};
   const part = partNo(b.part);
   if (b.confirm !== true) throw bad("Please confirm the submission", "confirm_required");
