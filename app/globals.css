@@ -1,0 +1,137 @@
+@import "tailwindcss";
+
+/*
+ * Platform palette: a rich royal blue for actions and navigation, a deep purple for emphasis and discovery,
+ * cool blue-tinted neutrals for work surfaces. Every colour in the app comes from these tokens, so changing them
+ * here changes the whole platform.
+ */
+@theme {
+  --color-slate-50: #f5f7fe;
+  --color-slate-100: #ebeffb;
+  --color-slate-200: #dce2f3;
+  --color-slate-300: #c2cbe4;
+  --color-slate-400: #6f7ea6;
+  --color-slate-500: #55648b;
+  --color-slate-600: #414f74;
+  --color-slate-700: #303b5c;
+  --color-slate-800: #212a47;
+  --color-slate-900: #151b34;
+  --color-blue-50: #eef4ff;
+  --color-blue-100: #dbe8ff;
+  --color-blue-200: #bcd3ff;
+  --color-blue-300: #8fb4fb;
+  --color-blue-400: #5d90f2;
+  --color-blue-500: #3a70e4;
+  --color-blue-600: #2558d4;
+  --color-blue-700: #1d46b3;
+  --color-blue-800: #1b3b8f;
+  --color-blue-900: #1a3171;
+  --color-blue-950: #111f4f;
+  --color-indigo-50: #eef0ff;
+  --color-indigo-100: #e0e4ff;
+  --color-indigo-200: #c5ccff;
+  --color-indigo-300: #a3adfb;
+  --color-indigo-500: #5a64e0;
+  --color-indigo-600: #4a4fcc;
+  --color-indigo-700: #3d41a8;
+  --color-indigo-800: #323586;
+  --color-indigo-900: #2a2c6a;
+  --color-violet-50: #f6f1ff;
+  --color-violet-100: #ece2ff;
+  --color-violet-200: #dac6ff;
+  --color-violet-300: #c09bff;
+  --color-violet-500: #8d46ee;
+  --color-violet-600: #7529d8;
+  --color-violet-700: #6020b3;
+  --color-violet-800: #4e1b8f;
+  --color-violet-900: #3f1773;
+  --color-violet-950: #26104a;
+}
+
+:root {
+  --ink: #151b34;
+  --grad-brand: linear-gradient(135deg, #2558d4 0%, #6a2fd9 100%);
+}
+
+body {
+  color: var(--ink);
+  background:
+    radial-gradient(ellipse 70% 40% at 100% 0%, rgba(117, 41, 216, .07), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 0% 0%, rgba(37, 88, 212, .08), transparent 70%),
+    var(--color-slate-50);
+  background-attachment: fixed;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+}
+
+.platform-masthead {
+  background: linear-gradient(100deg, var(--color-blue-950) 0%, #1b2f7c 55%, #3a1b7d 100%);
+  color: white;
+  border-bottom: 3px solid transparent;
+  border-image: linear-gradient(90deg, #5d90f2, #a56bff, #ff8ad8) 1;
+}
+
+.platform-masthead .btn-ghost {
+  border-color: rgba(255, 255, 255, .35);
+  background: rgba(255, 255, 255, .1);
+  color: white;
+}
+
+.platform-masthead .btn-ghost:hover {
+  background: rgba(255, 255, 255, .2);
+}
+
+.platform-masthead .btn-ghost:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+.inquiry-cover {
+  background-color: var(--color-blue-950);
+  background-image:
+    radial-gradient(ellipse at 92% 80%, rgba(141, 70, 238, .35), transparent 64%),
+    linear-gradient(125deg, #111f4f 30%, #2a2c82 100%);
+}
+
+.cover-hero {
+  background-color: var(--color-blue-950);
+  background-image:
+    radial-gradient(ellipse 60% 70% at 85% 30%, rgba(93, 144, 242, .38), transparent 70%),
+    radial-gradient(ellipse 55% 65% at 5% 100%, rgba(141, 70, 238, .32), transparent 70%),
+    linear-gradient(135deg, #0c1640 0%, #172a72 48%, #3a1b7d 100%);
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn bg-gradient-to-r from-blue-600 to-violet-600 text-white shadow-sm shadow-blue-900/20 hover:from-blue-700 hover:to-violet-700;
+}
+@utility btn-accent {
+  @apply btn bg-violet-100 text-violet-900 shadow-sm hover:bg-violet-200;
+}
+@utility btn-ghost {
+  @apply btn border border-slate-300 bg-white text-slate-700 hover:bg-slate-50;
+}
+@utility btn-danger {
+  @apply btn bg-rose-600 text-white hover:bg-rose-700;
+}
+@utility btn-sm {
+  @apply px-3 py-1.5 text-xs;
+}
+@utility card {
+  @apply rounded-xl border border-slate-200 border-t-2 border-t-blue-500/70 bg-white p-5 shadow-xs shadow-blue-950/8;
+}
+@utility input {
+  @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:bg-slate-100 disabled:text-slate-500;
+}
+@utility label {
+  @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500;
+}
+@utility badge {
+  @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold;
+}
+
+/* Projector mode: big, high-contrast, readable from the back of a classroom */
+.projector {
+  font-size: clamp(20px, 1.9vw, 34px);
+}

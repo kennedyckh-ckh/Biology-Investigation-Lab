@@ -1,0 +1,33 @@
+"use client";
+import { TONE, timerView, type TimerState } from "@/lib/client/clock";
+
+/** The countdown a student sees on a part when the teacher has set a time limit. */
+export function TimerBanner({ timer, now }: { timer: TimerState; now: number }) {
+  const v = timerView(timer, now);
+  const c = TONE[v.tone];
+  return (
+    <div className={`rounded-xl border p-3 ${c.box}`} role="timer" aria-live="off">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className={`flex items-center gap-2 text-sm font-semibold ${c.text}`}>
+          <span aria-hidden="true">⏱</span>
+          {v.expired ? "Time is up" : "Time left"}
+        </div>
+        <div className={`font-mono text-2xl font-extrabold tabular-nums ${c.text}`} aria-label={v.expired ? "Time is up" : `${v.text} left`}>
+          {v.expired ? "00:00" : v.text}
+        </div>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/70" aria-hidden="true">
+        <div className={`h-full rounded-full transition-[width] duration-1000 ease-linear ${c.bar}`} style={{ width: `${Math.round((1 - v.used) * 100)}%` }} />
+      </div>
+      <p className={`mt-2 text-xs ${c.text}`}>
+        {v.expired
+          ? timer.enforce
+            ? "Editing and submitting are closed. Your saved work is kept. Ask your teacher if you need more time."
+            : "The suggested time has passed. Please finish and submit your work."
+          : timer.enforce
+            ? "Editing and submitting close when the timer reaches zero. Your work saves as you go."
+            : "Aim to submit before the timer reaches zero."}
+      </p>
+    </div>
+  );
+}

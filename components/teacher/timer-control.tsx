@@ -1,0 +1,77 @@
+"use client";
+import { useState } from "react";
+import { api, ApiError } from "@/lib/client/api";
+import { useToast } from "@/components/ui";
+import { TONE, timerView, useServerNow, type TimerState } from "@/lib/client/clock";
+
+const PRESETS = [5, 10, 15, 20, 30, 45];
+
+/** Optional time limit for one part: start, extend, switch "close at zero" on or off, or stop. */
+export function TimerControl({ sessionId, part, timer, offset, disabled, onChanged }: {
+  sessionId: number; part: number; timer: TimerState | null; offset: number; disabled: boolean; onChanged: () => void;
+}) {
+  const toast = useToast();
+  const now = useServerNow(offset);
+  const [minutes, setMinutes] = useState(15);
+  const [enforce, setEnforce] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const base = `/teacher/sessions/${sessionId}/parts/${part}/timer`;
+
+  async function call(method: string, path: string, body?: unknown, ok?: string) {
+    setBusy(true);
+    try {
+      await api(method, path, body);
+      if (ok) toast(ok);
+      onChanged();
+    } catch (e) {
+      toast((e as ApiError).message, "err");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (timer) {
+    const v = timerView(timer, now);
+    const c = TONE[v.tone];
+    return (
+      <div className={`mt-3 rounded-xl border p-3 ${c.box}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className={`text-xs font-bold uppercase tracking-wide ${c.text}`}>⏱ Time limit</span>
+          <span className={`font-mono text-2xl font-extrabold tabular-nums ${c.text}`}>{v.expired ? "00:00" : v.text}</span>
+        </div>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/70"><div className={`h-full ${c.bar}`} style={{ width: `${Math.round((1 - v.used) * 100)}%` }} /></div>
+        <p className={`mt-2 text-xs ${c.text}`}>{timer.enforce ? "Editing and submitting close at zero." : "Countdown only. Students can keep working after zero."}{v.expired ? " Time is up." : ""}</p>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("POST", `${base}/extend`, { minutes: 5 }, "Added 5 minutes")}>+5 min</button>
+          <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("POST", `${base}/extend`, { minutes: 10 }, "Added 10 minutes")}>+10 min</button>
+          <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("PUT", `${base}/enforce`, { enforce: !timer.enforce }, timer.enforce ? "Students can keep working after zero" : "Part will close at zero")}>
+            {timer.enforce ? "Don’t close at zero" : "Close at zero"}
+          </button>
+          <button className="btn-ghost btn-sm text-rose-700" disabled={busy || disabled} onClick={() => call("DELETE", base, undefined, "Timer removed")}>Stop timer</button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-3 border-t border-slate-200 pt-3">
+      <div className="text-xs font-bold uppercase tracking-wide text-slate-500">⏱ Time limit (optional)</div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {PRESETS.map((m) => (
+          <button key={m} type="button" aria-pressed={minutes === m} className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${minutes === m ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-700 hover:bg-blue-50"}`} onClick={() => setMinutes(m)}>{m} min</button>
+        ))}
+        <label className="flex items-center gap-1 text-xs text-slate-600">
+          <span className="sr-only">Minutes</span>
+          <input type="number" min={1} max={600} className="input !w-16 !px-2 !py-1" value={minutes} onChange={(e) => setMinutes(Math.max(1, Math.min(600, Number(e.target.value) || 1)))} /> min
+        </label>
+      </div>
+      <label className="mt-2 flex items-start gap-2 text-xs text-slate-700">
+        <input type="checkbox" className="mt-0.5 accent-blue-700" checked={enforce} onChange={(e) => setEnforce(e.target.checked)} />
+        <span>Close editing and submitting when time is up. Leave this off for a countdown students can see but that does not stop them.</span>
+      </label>
+      <button className="btn-accent btn-sm mt-2" disabled={busy || disabled} onClick={() => call("PUT", base, { minutes, enforce }, `Timer started: ${minutes} minutes`)}>
+        Start {minutes}-minute timer
+      </button>
+    </div>
+  );
+}
