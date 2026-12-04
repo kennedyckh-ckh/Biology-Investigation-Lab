@@ -4,7 +4,7 @@ import { usePoll } from "@/lib/client/api";
 import { ErrorBox, Header, Spinner } from "@/components/ui";
 import { ClassBoard } from "@/components/student/class-board";
 import { GroupEntryHeading, StudentPartInstructions } from "@/components/student/part-view";
-import { visibleStudentTab, WorkspaceNav } from "@/components/student/workspace-nav";
+import { visibleStudentTab, WorkspaceNav, type StudentTab } from "@/components/student/workspace-nav";
 import type { PartInfo } from "@/components/student/types";
 
 type Preview = { title: string; archived: boolean; entryTags: string[]; parts: PartInfo[] };
@@ -14,7 +14,7 @@ export default function StudentPreviewPage({ params }: { params: Promise<{ id: s
   const returnUrl = `/teacher/sessions/${encodeURIComponent(id)}`;
   const endpoint = `${returnUrl}/student-view`;
   const { data, error, loading, refresh } = usePoll<Preview>(endpoint, 5000);
-  const [selectedTab, setTab] = useState<number | "class" | "qa">(1);
+  const [selectedTab, setTab] = useState<StudentTab>(1);
   if (loading && !data) return <Spinner label="Opening student preview…" />;
   if (!data || error?.status === 401 || error?.status === 403 || error?.status === 404) return (
     <main className="mx-auto max-w-lg space-y-3 p-6">

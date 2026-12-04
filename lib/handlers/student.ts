@@ -16,6 +16,7 @@ import { classBoardFor, critiquePromptsOf, reactionsFor } from "../sharing";
 import { attachmentRow, downloadExtraFile, downloadInstructionFile, extraRow } from "../instruction-files";
 import { LIMITS, PART_TITLES, ONLINE_WINDOW_MS } from "../constants";
 import { assertTimeLeft } from "../timers";
+import { aiPolicyFor } from "../ai-policy";
 
 route("GET", "/student/state", (ctx) => {
   const sc = requireStudent(ctx, { allowArchived: true, allowUnassigned: true });
@@ -27,7 +28,7 @@ route("GET", "/student/state", (ctx) => {
   if (num(sc.student.unassigned)) return { student, session, unassigned: true, group: { id: 0, name: "No group", members: [] }, parts: [], entryTags, serverTime: now() };
   const parts = [1, 2, 3]
     .map((part) => {
-      const base = studentPart(sid, part);
+      const base = studentPart(sid, part, "/api/student", num(sc.student.id));
       if (!base || base.locked) return base;
       return {
         ...base,
@@ -37,6 +38,7 @@ route("GET", "/student/state", (ctx) => {
       };
     })
     .filter((x) => x !== null);
+  const policy = aiPolicyFor(sid);
   const members = all("SELECT s.id,s.name,s.class,s.class_no,p.last_beat FROM students s LEFT JOIN presence p ON p.student_id=s.id WHERE s.group_id=? AND s.unassigned=0 AND s.placeholder=0 ORDER BY s.name", gid).map((m) => ({
     id: num(m.id),
     name: m.name,
@@ -52,6 +54,7 @@ route("GET", "/student/state", (ctx) => {
     group: { id: gid, name: sc.group.name, members },
     parts,
     entryTags,
+    ai: { guideVisible: policy.guideVisible, declarationVisible: policy.declarationVisible },
     serverTime: now(),
   };
 });
@@ -252,7 +255,7 @@ route("POST", "/student/submit-individual", (ctx) => {
   const part = partNo(ctx.body?.part);
   if (ctx.body?.confirm !== true) throw bad("Please confirm your individual submission.", "confirm_required");
   assertStudentCanRead(sc, part);
-  assertTimeLeft(num(sc.session.id), part);
+  assertTimeLeft(num(sc.session.id), part, 0, num(sc.student.id));
   const studentId = num(sc.student.id);
   return tx(() => {
     const latest = individualSubmissionInfo(studentId, part);

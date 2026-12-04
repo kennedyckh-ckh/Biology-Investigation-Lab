@@ -358,6 +358,32 @@ CREATE TABLE IF NOT EXISTS qa_reactions(
   reaction TEXT NOT NULL CHECK(reaction IN ('like','heart','idea','star')),
   PRIMARY KEY(question_id, reaction)
 );
+/* Student-started timers: when a part's timer is in "student" mode, each student's countdown begins when they press Start. */
+CREATE TABLE IF NOT EXISTS student_timers(
+  session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  part INTEGER NOT NULL CHECK(part IN (1,2,3)),
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  started_at INTEGER NOT NULL,
+  PRIMARY KEY(student_id, part)
+);
+/* Responsible AI use: teacher-edited guidance and the options students choose from when declaring AI use. */
+CREATE TABLE IF NOT EXISTS ai_policy(
+  session_id INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+  guide_visible INTEGER NOT NULL DEFAULT 0,
+  guide_text TEXT,
+  declaration_visible INTEGER NOT NULL DEFAULT 0,
+  declaration_json TEXT
+);
+/* One AI-use declaration per student per session. The student can update it while the session is active. */
+CREATE TABLE IF NOT EXISTS ai_declarations(
+  session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  choices_json TEXT NOT NULL,
+  tools TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(session_id, student_id)
+);
 CREATE TABLE IF NOT EXISTS qa_votes(
   question_id INTEGER NOT NULL REFERENCES qa_questions(id) ON DELETE CASCADE,
   student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
@@ -382,6 +408,10 @@ function migrate(db: DB) {
   if (!cols.has("email")) db.exec("ALTER TABLE students ADD COLUMN email TEXT NOT NULL DEFAULT ''");
   // Which groups a comparison or discussion draft covered (null = all groups).
   const aiCols = new Set(db.prepare("PRAGMA table_info(ai_outputs)").all().map((c) => String(c.name)));
+  // Timer mode: "class" (teacher starts one countdown for everyone) or "student" (each student starts their own).
+  const timerCols = new Set(db.prepare("PRAGMA table_info(part_timers)").all().map((c) => String(c.name)));
+  if (!timerCols.has("mode")) db.exec("ALTER TABLE part_timers ADD COLUMN mode TEXT NOT NULL DEFAULT 'class'");
+  if (!timerCols.has("duration_ms")) db.exec("ALTER TABLE part_timers ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0");
   if (!aiCols.has("group_ids_json")) db.exec("ALTER TABLE ai_outputs ADD COLUMN group_ids_json TEXT");
 }
 

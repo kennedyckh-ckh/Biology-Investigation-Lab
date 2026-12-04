@@ -4,3 +4,4 @@ import "./teacher";
 import "./educator";
 import "./ai";
 import "./extras";
+import "./ai-use";

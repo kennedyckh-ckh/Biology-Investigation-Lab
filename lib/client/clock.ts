@@ -2,6 +2,11 @@
 import { useEffect, useState } from "react";
 
 export interface TimerState {
+  mode?: "class" | "student";
+  durationMs?: number;
+  notStarted?: boolean;
+  startedCount?: number;
+  expiredCount?: number;
   startedAt: number;
   endsAt: number;
   enforce: boolean;

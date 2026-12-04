@@ -96,7 +96,7 @@ export function assertStudentCanRead(sc: StudentCtx, part: number) {
 }
 export function assertStudentCanEdit(sc: StudentCtx, part: number) {
   assertStudentCanRead(sc, part);
-  assertTimeLeft(num(sc.session.id), part, 10_000);
+  assertTimeLeft(num(sc.session.id), part, 10_000, num(sc.student.id));
   if (submissionInfo(num(sc.group.id), part).status === "submitted")
     throw forbidden("Your group has already submitted this part. Ask your teacher to unlock it for revisions.", "part_submitted");
 }

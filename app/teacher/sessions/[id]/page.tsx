@@ -13,6 +13,7 @@ import { ExportTab } from "@/components/teacher/export-tab";
 import { AiTab } from "@/components/teacher/ai-tab";
 import { QaTab } from "@/components/teacher/qa";
 import { ActivityTab } from "@/components/teacher/activity";
+import { AiUseTab } from "@/components/teacher/ai-use-tab";
 import type { SessionDetail } from "@/components/teacher/types";
 import { WorkspaceIcon } from "@/components/workspace-icon";
 
@@ -25,6 +26,7 @@ const TABS = [
   ["ai", "AI analysis", "analysis"],
   ["qa", "Q&A wall", "question"],
   ["activity", "Writing activity", "eye"],
+  ["aiuse", "AI use", "spark"],
   ["export", "Export", "download"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
@@ -131,6 +133,7 @@ function Inner({ id }: { id: string }) {
       {tab === "ai" && <AiTab session={s} />}
       {tab === "qa" && <QaTab session={s} />}
       {tab === "activity" && <ActivityTab session={s} />}
+      {tab === "aiuse" && <AiUseTab session={s} />}
       {tab === "export" && <ExportTab session={s} />}
 
       {cloneTitle !== null && (

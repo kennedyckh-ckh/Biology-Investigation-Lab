@@ -15,7 +15,8 @@
     "test:reaction-ranking": "tsx scripts/test-reaction-ranking.ts",
     "seed:demo": "node scripts/seed-demo.mjs",
     "test:educator-template": "node scripts/test-educator-template.mjs",
-    "test:new-features": "node scripts/test-new-features.mjs"
+    "test:new-features": "node scripts/test-new-features.mjs",
+    "test:ai-use-timer": "node scripts/test-ai-use-timer.mjs"
   },
   "engines": {
     "node": ">=22.13"

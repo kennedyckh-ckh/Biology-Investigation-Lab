@@ -35,7 +35,19 @@ export interface PartInfo {
   individualSubmission?: Submission;
   entryCount?: number;
   /** Optional time limit the teacher set for this part. */
-  timer?: { startedAt: number; endsAt: number; enforce: boolean; expired?: boolean } | null;
+  timer?: StudentTimer | null;
+}
+/** "class": started by the teacher for everyone. "student": each student presses Start for their own countdown. */
+export interface StudentTimer {
+  mode?: "class" | "student";
+  durationMs?: number;
+  startedAt: number;
+  endsAt: number;
+  enforce: boolean;
+  expired?: boolean;
+  notStarted?: boolean;
+  startedCount?: number;
+  expiredCount?: number;
 }
 export interface StateResp {
   unassigned?: boolean;
@@ -44,6 +56,8 @@ export interface StateResp {
   group: { id: number; name: string; members: { id: number; name: string; class: string; classNo: string; me: boolean; online: boolean }[] };
   parts: PartInfo[];
   entryTags: string[];
+  /** Optional responsible-AI pages the teacher has chosen to show. */
+  ai?: { guideVisible: boolean; declarationVisible: boolean };
   serverTime: number;
 }
 export type SaveStatus = "idle" | "unsaved" | "saving" | "saved" | "error";

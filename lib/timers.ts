@@ -1,29 +1,78 @@
 import { get, num, now } from "./db";
 import { forbidden } from "./router";
 
+export type TimerMode = "class" | "student";
+
 export interface TimerInfo {
+  /** "class": the teacher started one countdown for everyone. "student": each student starts their own countdown. */
+  mode: TimerMode;
+  /** Time allowed. For student-started timers this is what each student gets from the moment they press Start. */
+  durationMs: number;
   startedAt: number;
   endsAt: number;
   /** true: editing and submitting close when time is up. false: a visible countdown only. */
   enforce: boolean;
   expired: boolean;
+  /** Student-started timers only: this student has not pressed Start yet (startedAt and endsAt are 0). */
+  notStarted?: boolean;
+  /** Teacher view of a student-started timer: how many students have started, and how many have run out of time. */
+  startedCount?: number;
+  expiredCount?: number;
 }
 
-/** The optional countdown for a part, or null when the teacher has not set one. */
-export function timerFor(sessionId: number, part: number): TimerInfo | null {
-  const r = get("SELECT started_at,ends_at,enforce FROM part_timers WHERE session_id=? AND part=?", sessionId, part);
+function timerRow(sessionId: number, part: number) {
+  return get("SELECT started_at,ends_at,enforce,mode,duration_ms FROM part_timers WHERE session_id=? AND part=?", sessionId, part);
+}
+
+/**
+ * The optional countdown for a part, or null when the teacher has not set one.
+ * Pass `studentId` to get that student's own countdown when the timer is student-started.
+ * Without it, a student-started timer is described for the teacher (duration plus counts).
+ */
+export function timerFor(sessionId: number, part: number, studentId?: number): TimerInfo | null {
+  const r = timerRow(sessionId, part);
   if (!r) return null;
-  const endsAt = num(r.ends_at);
-  return { startedAt: num(r.started_at), endsAt, enforce: !!num(r.enforce), expired: now() >= endsAt };
+  const enforce = !!num(r.enforce);
+  const mode: TimerMode = r.mode === "student" ? "student" : "class";
+  if (mode === "class") {
+    const startedAt = num(r.started_at);
+    const endsAt = num(r.ends_at);
+    return { mode, durationMs: endsAt - startedAt, startedAt, endsAt, enforce, expired: now() >= endsAt };
+  }
+  const durationMs = num(r.duration_ms);
+  if (studentId !== undefined) {
+    const s = get("SELECT started_at FROM student_timers WHERE student_id=? AND part=? AND session_id=?", studentId, part, sessionId);
+    if (!s) return { mode, durationMs, startedAt: 0, endsAt: 0, enforce, expired: false, notStarted: true };
+    const startedAt = num(s.started_at);
+    const endsAt = startedAt + durationMs;
+    return { mode, durationMs, startedAt, endsAt, enforce, expired: now() >= endsAt };
+  }
+  const counts = get(
+    "SELECT COUNT(*) AS started, SUM(CASE WHEN started_at + ? <= ? THEN 1 ELSE 0 END) AS expired FROM student_timers WHERE session_id=? AND part=?",
+    durationMs, now(), sessionId, part
+  );
+  return {
+    mode, durationMs, startedAt: num(r.started_at), endsAt: 0, enforce, expired: false,
+    startedCount: num(counts?.started ?? 0), expiredCount: num(counts?.expired ?? 0),
+  };
+}
+
+/** A whole-class countdown only (used where there is no single student, such as the projector). */
+export function classTimerFor(sessionId: number, part: number): TimerInfo | null {
+  const t = timerFor(sessionId, part);
+  return t && t.mode === "class" ? t : null;
 }
 
 /**
  * Students are stopped only when the teacher chose "close when time is up".
  * `graceMs` lets a save that was already on its way when the timer hit zero still arrive, so the last words are not lost.
+ * With a student-started, enforced timer the student must press Start before writing or submitting.
  */
-export function assertTimeLeft(sessionId: number, part: number, graceMs = 0) {
-  const t = timerFor(sessionId, part);
-  if (t && t.enforce && now() >= t.endsAt + graceMs) {
+export function assertTimeLeft(sessionId: number, part: number, graceMs = 0, studentId?: number) {
+  const t = timerFor(sessionId, part, studentId);
+  if (!t || !t.enforce) return;
+  if (t.notStarted) throw forbidden("Start your timer for this part before you write or submit.", "timer_not_started");
+  if (now() >= t.endsAt + graceMs) {
     throw forbidden("Time is up for this part. Your saved work is kept. Ask your teacher if you need more time.", "time_up");
   }
 }

@@ -3,7 +3,7 @@ import { PART_TITLES, ONLINE_WINDOW_MS } from "./constants";
 import { partConfig } from "./sessions";
 import { publishedShares, publishedAi } from "./sharing";
 import { submissionInfo } from "./authz";
-import { timerFor } from "./timers";
+import { classTimerFor } from "./timers";
 import { qaList, qaOpen } from "./qa";
 
 /**
@@ -27,7 +27,7 @@ export function projectorData(s: Row) {
       questions: b.questions,
       diagram: b.attachment?.previewUrl ? { url: b.attachment.previewUrl, name: b.attachment.name } : null,
     })),
-    timer: timerFor(sid, p.part),
+    timer: classTimerFor(sid, p.part),
   }));
   // The stage the class is working on now: the latest one that is open to students.
   const open = parts.filter((p) => p.visibility === "open").map((p) => p.part);

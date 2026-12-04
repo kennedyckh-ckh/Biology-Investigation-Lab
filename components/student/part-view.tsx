@@ -111,7 +111,7 @@ export function StudentPartInstructions({ info }: { info: PartInfo }) {
       <p className="max-w-md text-sm text-slate-600">This part is locked. Your teacher will unlock it when the class is ready. This page checks automatically.</p>
     </div>
   );
-  return <section className="card">
+  return <section className="card no-copy" data-no-copy="task-text">
     <WorkspaceHeading icon={partIcon(info.part)}>{info.title}</WorkspaceHeading>
     {info.instructions && <RichText text={info.instructions} className="mt-2 space-y-1 text-[15px] leading-relaxed text-slate-700" />}
     {(info.webLink || info.attachment || info.diagram) && <div className="mt-3 border-t border-blue-100 pt-2">
@@ -142,6 +142,7 @@ export function StudentPartInstructions({ info }: { info: PartInfo }) {
     )}
     {!info.instructions && !info.instructionBlocks?.length && !info.attachment && !info.diagram && !info.webLink && !info.questions?.length && <p className="mt-2 text-sm text-slate-600">No instructions yet.</p>}
     <GuidingQuestions qs={info.questions?.map((q) => q.text) ?? []} />
+    <p className="mt-3 text-[11px] text-slate-500">Copying is turned off for the task text. Answer in your own words.</p>
   </section>;
 }
 
@@ -149,7 +150,24 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   const toast = useToast();
   const clock = useServerNow(serverOffset);
   const timer = info.timer ?? null;
-  const timeUp = !!timer && timer.enforce && clock >= timer.endsAt;
+  // A student-started timer that hasn't been started yet keeps writing closed when the teacher enforces the limit.
+  const notStarted = !!timer?.notStarted;
+  const timeUp = !!timer && timer.enforce && (notStarted || clock >= timer.endsAt);
+  const [startBusy, setStartBusy] = useState(false);
+  const [confirmStart, setConfirmStart] = useState(false);
+  async function startTimer() {
+    setStartBusy(true);
+    try {
+      await api("POST", "/student/timer/start", { part: info.part });
+      setConfirmStart(false);
+      toast("Your timer has started");
+      onChanged();
+    } catch (e) {
+      toast((e as ApiError).message, "err");
+    } finally {
+      setStartBusy(false);
+    }
+  }
   const { data, error, loading, refresh, setData } = usePoll<EntriesResp>(info.locked ? null : `/student/entries?part=${info.part}`, active ? 4000 : 0);
   const [drafts, setDrafts] = useState<{ key: string; entry: Entry | null }[]>([]);
   const [statuses, setStatuses] = useState<Record<string, SaveStatus>>({});
@@ -297,7 +315,18 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   return (
     <div className="space-y-5">
       <StudentPartInstructions info={info} />
-      {timer && <TimerBanner timer={timer} now={clock} />}
+      {timer && (notStarted
+        ? <StartTimerCard minutes={Math.round((timer.durationMs ?? 0) / 60000)} enforce={timer.enforce} busy={startBusy} onStart={() => setConfirmStart(true)} />
+        : <TimerBanner timer={timer} now={clock} />)}
+      {confirmStart && timer && (
+        <Modal title={`Start your ${Math.round((timer.durationMs ?? 0) / 60000)}-minute timer?`} onClose={() => { if (!startBusy) setConfirmStart(false); }}>
+          <p className="text-sm text-slate-700">The countdown can’t be paused once it starts, even if you leave this page.{timer.enforce ? " When it reaches zero, editing and submitting close for this part." : ""}</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button className="btn-ghost" disabled={startBusy} onClick={() => setConfirmStart(false)}>Not yet</button>
+            <button className="btn-primary" disabled={startBusy} onClick={startTimer}>{startBusy ? "Starting…" : "Start my timer"}</button>
+          </div>
+        </Modal>
+      )}
 
       {sub.status === "submitted" && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900" role="status">
@@ -360,7 +389,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
               + Add my entry
             </button>
           )}
-          {entryCount === 0 && <Empty>No entries yet. Add your first one, and your group will see it appear.</Empty>}
+          {entryCount === 0 && <Empty>{notStarted && timer?.enforce ? "Start your timer to add your first entry." : "No entries yet. Add your first one, and your group will see it appear."}</Empty>}
         </>
       )}
 
@@ -404,6 +433,24 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
           }}
         />
       )}
+    </div>
+  );
+}
+
+function StartTimerCard({ minutes, enforce, busy, onStart }: { minutes: number; enforce: boolean; busy: boolean; onStart: () => void }) {
+  return (
+    <div className="rounded-xl border border-blue-200 bg-blue-50 p-4" role="region" aria-label="Your timer">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-sm font-semibold text-blue-950"><span aria-hidden="true">⏱</span> You have {minutes} minute{minutes === 1 ? "" : "s"} for this part</p>
+          <p className="mt-1 text-xs text-blue-900">
+            {enforce
+              ? "Press Start when you’re ready to begin. You can read the instructions first, but writing opens only after you start. Editing and submitting close when your time is up."
+              : "Press Start when you’re ready. The countdown is a guide and does not stop you from working."}
+          </p>
+        </div>
+        <button className="btn-primary" disabled={busy} onClick={onStart}>Start my timer</button>
+      </div>
     </div>
   );
 }

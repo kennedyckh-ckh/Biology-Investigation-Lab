@@ -19,6 +19,7 @@ const paths = {
   download: "M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4",
   upload: "M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4",
   eye: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z",
+  spark: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Zm6 12 .8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8L18 15Z",
   arrow: "M4 12h15m-6-6 6 6-6 6",
 } as const;
 export type IconName = keyof typeof paths;

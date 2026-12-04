@@ -14,6 +14,8 @@ export function TimerControl({ sessionId, part, timer, offset, disabled, onChang
   const now = useServerNow(offset);
   const [minutes, setMinutes] = useState(15);
   const [enforce, setEnforce] = useState(false);
+  // "class": the teacher starts one countdown now. "student": the teacher sets the limit and each student starts their own.
+  const [mode, setMode] = useState<"class" | "student">("class");
   const [busy, setBusy] = useState(false);
   const base = `/teacher/sessions/${sessionId}/parts/${part}/timer`;
 
@@ -28,6 +30,31 @@ export function TimerControl({ sessionId, part, timer, offset, disabled, onChang
     } finally {
       setBusy(false);
     }
+  }
+
+  if (timer && timer.mode === "student") {
+    const mins = Math.round((timer.durationMs ?? 0) / 60000);
+    return (
+      <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-bold uppercase tracking-wide text-violet-900">⏱ Student-started time limit</span>
+          <span className="font-mono text-2xl font-extrabold tabular-nums text-violet-900">{mins} min</span>
+        </div>
+        <p className="mt-2 text-xs text-violet-900">
+          Each student has {mins} minutes from when they press <b>Start my timer</b>.{" "}
+          {timer.enforce ? "Writing opens when they start, and editing and submitting lock when their time is up." : "Countdown only. Students can keep working after zero."}
+        </p>
+        <p className="mt-1 text-xs font-semibold text-violet-900">{timer.startedCount ?? 0} started · {timer.expiredCount ?? 0} out of time</p>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("POST", `${base}/extend`, { minutes: 5 }, "Added 5 minutes for every student")}>+5 min</button>
+          <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("POST", `${base}/extend`, { minutes: 10 }, "Added 10 minutes for every student")}>+10 min</button>
+          <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("PUT", `${base}/enforce`, { enforce: !timer.enforce }, timer.enforce ? "Students can keep working after zero" : "Work will lock when each student's time is up")}>
+            {timer.enforce ? "Don’t lock at zero" : "Lock at zero"}
+          </button>
+          <button className="btn-ghost btn-sm text-rose-700" disabled={busy || disabled} onClick={() => { if (confirm("Remove this timer? Students' start times are cleared.")) call("DELETE", base, undefined, "Timer removed"); }}>Stop timer</button>
+        </div>
+      </div>
+    );
   }
 
   if (timer) {
@@ -56,6 +83,13 @@ export function TimerControl({ sessionId, part, timer, offset, disabled, onChang
   return (
     <div className="mt-3 border-t border-slate-200 pt-3">
       <div className="text-xs font-bold uppercase tracking-wide text-slate-500">⏱ Time limit (optional)</div>
+      <div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 text-xs font-semibold" role="radiogroup" aria-label="Who starts the timer">
+        {([["class", "I start it now"], ["student", "Students start it"]] as const).map(([m, label]) => (
+          <button key={m} type="button" role="radio" aria-checked={mode === m} className={`rounded-md px-2 py-1.5 ${mode === m ? "bg-blue-700 text-white" : "text-slate-700 hover:bg-white"}`}
+            onClick={() => { setMode(m); if (m === "student") setEnforce(true); }}>{label}</button>
+        ))}
+      </div>
+      <p className="mt-1.5 text-xs text-slate-600">{mode === "class" ? "One countdown for the whole class, starting as soon as you press Start." : "You set the limit. Each student presses Start on their own screen and gets the full time from that moment."}</p>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         {PRESETS.map((m) => (
           <button key={m} type="button" aria-pressed={minutes === m} className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${minutes === m ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-700 hover:bg-blue-50"}`} onClick={() => setMinutes(m)}>{m} min</button>
@@ -67,10 +101,10 @@ export function TimerControl({ sessionId, part, timer, offset, disabled, onChang
       </div>
       <label className="mt-2 flex items-start gap-2 text-xs text-slate-700">
         <input type="checkbox" className="mt-0.5 accent-blue-700" checked={enforce} onChange={(e) => setEnforce(e.target.checked)} />
-        <span>Close editing and submitting when time is up. Leave this off for a countdown students can see but that does not stop them.</span>
+        <span>{mode === "student" ? "Lock editing and submitting when each student’s time is up. Students can’t write until they press Start." : "Close editing and submitting when time is up. Leave this off for a countdown students can see but that does not stop them."}</span>
       </label>
-      <button className="btn-accent btn-sm mt-2" disabled={busy || disabled} onClick={() => call("PUT", base, { minutes, enforce }, `Timer started: ${minutes} minutes`)}>
-        Start {minutes}-minute timer
+      <button className="btn-accent btn-sm mt-2" disabled={busy || disabled} onClick={() => call("PUT", base, { minutes, enforce, mode }, mode === "class" ? `Timer started: ${minutes} minutes` : `Time limit set: ${minutes} minutes per student`)}>
+        {mode === "class" ? `Start ${minutes}-minute timer` : `Set ${minutes}-minute limit for students`}
       </button>
     </div>
   );

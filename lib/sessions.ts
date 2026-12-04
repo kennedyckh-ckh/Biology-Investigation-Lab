@@ -6,6 +6,7 @@ import { DEFAULT_CRITIQUE_PROMPTS, PART_TITLES, TAGS, type DesignTagHint, type I
 import { attachmentInfo, extraInfo, removeInstructionFile, taskAttachmentInfo, taskPdfInfo } from "./instruction-files";
 import { stageCritiquePrompts } from "./sharing";
 import { timerFor } from "./timers";
+import { copyAiPolicy } from "./ai-policy";
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export function newJoinCode(): string {
@@ -127,7 +128,7 @@ export function partConfig(sessionId: number) {
 }
 
 /** Use the same release and visibility rules for students and the read-only teacher preview. */
-export function studentPart(sessionId: number, part: number, prefix = "/api/student") {
+export function studentPart(sessionId: number, part: number, prefix = "/api/student", studentId?: number) {
   const p = get("SELECT * FROM session_parts WHERE session_id=? AND part=?", sessionId, part)!;
   const vis = String(p.visibility);
   if (vis === "hidden") return null;
@@ -143,7 +144,7 @@ export function studentPart(sessionId: number, part: number, prefix = "/api/stud
     diagram: extraInfo(sessionId, part, "part_diagram", prefix),
     questions: questionsFor(sessionId, part),
     entryTags,
-    timer: timerFor(sessionId, part),
+    timer: timerFor(sessionId, part, studentId),
     ...(tagHintsVisible(sessionId, part) ? { designTagHints: tagHintsFor(sessionId, part).filter(({ tag }) => entryTags.includes(tag)) } : {}),
   };
 }
@@ -253,6 +254,8 @@ function copySessionDesign(sourceId: number, teacherId: number, title: string, o
         if (copy) run("INSERT INTO extra_instruction_files(session_id,part,kind,task_id,storage_name,name,size) VALUES(?,?,?,?,?,?,?)", sid, num(f.part), String(f.kind), String(f.task_id), copy, String(f.name), num(f.size));
       }
       run("INSERT INTO groups(session_id,name,pin,seat_cap) SELECT ?,name,pin,seat_cap FROM groups WHERE session_id=? ORDER BY id", sid, sourceId);
+      // Responsible-AI guidance and declaration options travel with the copy; student declarations do not.
+      copyAiPolicy(sourceId, sid);
       return sid;
     });
   } catch (error) {

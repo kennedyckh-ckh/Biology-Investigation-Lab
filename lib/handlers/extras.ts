@@ -95,12 +95,17 @@ route("PUT", "/teacher/sessions/:id/parts/:n/timer", (ctx) => {
   const { sid, part } = timerPart(ctx);
   const minutes = minutesOf(ctx.body?.minutes);
   const enforce = ctx.body?.enforce === true ? 1 : 0;
+  // "class": the countdown starts now for everyone. "student": each student starts their own countdown of this length.
+  const mode = ctx.body?.mode === "student" ? "student" : "class";
   const t = now();
+  const durationMs = minutes * 60_000;
   run(
-    "INSERT INTO part_timers(session_id,part,started_at,ends_at,enforce) VALUES(?,?,?,?,?) ON CONFLICT(session_id,part) DO UPDATE SET started_at=excluded.started_at, ends_at=excluded.ends_at, enforce=excluded.enforce",
-    sid, part, t, t + minutes * 60_000, enforce
+    "INSERT INTO part_timers(session_id,part,started_at,ends_at,enforce,mode,duration_ms) VALUES(?,?,?,?,?,?,?) ON CONFLICT(session_id,part) DO UPDATE SET started_at=excluded.started_at, ends_at=excluded.ends_at, enforce=excluded.enforce, mode=excluded.mode, duration_ms=excluded.duration_ms",
+    sid, part, t, mode === "class" ? t + durationMs : t, enforce, mode, durationMs
   );
-  audit("staff", ctx.auth.staff!.id, "timer.start", `session:${sid}:part:${part}:${minutes}min:${enforce ? "enforced" : "visible"}`);
+  // A new timer always starts fresh: earlier student start times for this part no longer apply.
+  run("DELETE FROM student_timers WHERE session_id=? AND part=?", sid, part);
+  audit("staff", ctx.auth.staff!.id, "timer.start", `session:${sid}:part:${part}:${minutes}min:${mode}:${enforce ? "enforced" : "visible"}`);
   return { timer: timerFor(sid, part), serverTime: now() };
 });
 
@@ -109,9 +114,16 @@ route("POST", "/teacher/sessions/:id/parts/:n/timer/extend", (ctx) => {
   const minutes = minutesOf(ctx.body?.minutes);
   const cur = timerFor(sid, part);
   if (!cur) throw new HttpError(409, "no_timer", "There is no timer on this part. Start one first.");
-  // Extending after time is up restarts from now, so the added minutes are really available.
-  const base = Math.max(cur.endsAt, now());
-  run("UPDATE part_timers SET ends_at=? WHERE session_id=? AND part=?", base + minutes * 60_000, sid, part);
+  if (cur.mode === "student") {
+    // Every student gets the extra minutes, including students whose time has already run out.
+    const next = cur.durationMs + minutes * 60_000;
+    if (next > LIMITS.timerMaxMinutes * 60_000) throw bad(`A timer can be at most ${LIMITS.timerMaxMinutes} minutes.`);
+    run("UPDATE part_timers SET duration_ms=? WHERE session_id=? AND part=?", next, sid, part);
+  } else {
+    // Extending after time is up restarts from now, so the added minutes are really available.
+    const base = Math.max(cur.endsAt, now());
+    run("UPDATE part_timers SET ends_at=? WHERE session_id=? AND part=?", base + minutes * 60_000, sid, part);
+  }
   audit("staff", ctx.auth.staff!.id, "timer.extend", `session:${sid}:part:${part}:+${minutes}min`);
   return { timer: timerFor(sid, part), serverTime: now() };
 });
@@ -127,8 +139,25 @@ route("PUT", "/teacher/sessions/:id/parts/:n/timer/enforce", (ctx) => {
 route("DELETE", "/teacher/sessions/:id/parts/:n/timer", (ctx) => {
   const { sid, part } = timerPart(ctx);
   run("DELETE FROM part_timers WHERE session_id=? AND part=?", sid, part);
+  run("DELETE FROM student_timers WHERE session_id=? AND part=?", sid, part);
   audit("staff", ctx.auth.staff!.id, "timer.clear", `session:${sid}:part:${part}`);
   return { ok: true };
+});
+
+/* Student: start my own countdown when the teacher chose a student-started timer. Pressing again changes nothing. */
+route("POST", "/student/timer/start", (ctx) => {
+  const sc = requireStudent(ctx);
+  const part = partNo(ctx.body?.part);
+  assertStudentCanRead(sc, part);
+  const sid = num(sc.session.id);
+  const studentId = num(sc.student.id);
+  const cur = timerFor(sid, part, studentId);
+  if (!cur || cur.mode !== "student") throw new HttpError(409, "no_student_timer", "Your teacher has not set a timer for you to start on this part.");
+  if (cur.notStarted) {
+    run("INSERT OR IGNORE INTO student_timers(session_id,part,student_id,started_at) VALUES(?,?,?,?)", sid, part, studentId, now());
+    audit("student", studentId, "timer.student_start", `session:${sid}:part:${part}`);
+  }
+  return { timer: timerFor(sid, part, studentId), serverTime: now() };
 });
 
 /* ====================================================================== */
