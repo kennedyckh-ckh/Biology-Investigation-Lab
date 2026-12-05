@@ -11,10 +11,12 @@ interface AnswerItem {
   choices: string[]; answer: unknown; correct: boolean | null; hasPhoto: boolean;
   imageUrl: string | null; submittedAt: number | null; flags: string[];
   pastedChars: number; typedChars: number; pasteEvents: number; answerChars: number; pasteText: string;
+  shared: boolean; shareId: number | null;
 }
 
 interface AnswersResp {
   resultsVisible: boolean;
+  automarkEnabled: boolean;
   summary: { answers: number; students: number; flagged: number; graded: number; correct: number };
   items: AnswerItem[];
 }
@@ -31,6 +33,22 @@ export function AnswersTab({ session, onSaved }: { session: SessionDetail; onSav
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const archived = session.status === "archived";
 
+  async function setAutomark(next: boolean) {
+    try {
+      await api("PATCH", `/teacher/sessions/${session.id}`, { automarkEnabled: next });
+      toast(next ? "Auto-marking is on" : "Auto-marking is off");
+      onSaved();
+      refresh();
+    } catch (e) { toast((e as ApiError).message, "err"); }
+  }
+  async function shareAnswer(i: AnswerItem, next: boolean) {
+    try {
+      if (next) await api("POST", `/teacher/sessions/${session.id}/answer-shares`, { studentId: i.studentId, part: i.part, key: i.key });
+      else if (i.shareId) await api("DELETE", `/teacher/sessions/${session.id}/answer-shares/${i.shareId}`);
+      toast(next ? "Answer shared on the class wall" : "Answer removed from the class wall");
+      refresh();
+    } catch (e) { toast((e as ApiError).message, "err"); }
+  }
   async function setResultsVisible(next: boolean) {
     try {
       await api("PATCH", `/teacher/sessions/${session.id}`, { resultsVisible: next });
@@ -58,6 +76,17 @@ export function AnswersTab({ session, onSaved }: { session: SessionDetail; onSav
         <div className="card"><div className="text-2xl font-extrabold text-blue-900">{data.summary.students}</div><div className="text-xs text-slate-500">students answered</div></div>
         <div className="card"><div className="text-2xl font-extrabold text-emerald-700">{data.summary.correct}<span className="text-base text-slate-400"> / {data.summary.graded}</span></div><div className="text-xs text-slate-500">auto-marked correct</div></div>
         <div className={`card ${data.summary.flagged ? "border-amber-300 bg-amber-50" : ""}`}><div className="text-2xl font-extrabold text-amber-800">{data.summary.flagged}</div><div className="text-xs text-slate-500">responses to review</div></div>
+      </section>
+
+      <section className="card flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-xl">
+          <h3 className="text-lg font-bold">Auto-marking</h3>
+          <p className="mt-1 text-sm text-slate-600">Answers are only marked and shown as correct / not correct after you switch this on. Turning it on marks existing answers too; answer keys are never shown to students.</p>
+        </div>
+        <button type="button" role="switch" aria-checked={data.automarkEnabled} disabled={archived}
+          className={`btn-sm ${data.automarkEnabled ? "btn-ghost" : "btn-primary"}`} onClick={() => setAutomark(!data.automarkEnabled)}>
+          {data.automarkEnabled ? "Turn auto-marking off" : "Enable auto-marking"}
+        </button>
       </section>
 
       <section className="card flex flex-wrap items-center justify-between gap-4">
@@ -112,6 +141,11 @@ export function AnswersTab({ session, onSaved }: { session: SessionDetail; onSav
                   </td>
                   <td className="p-3 align-top">
                     {i.correct === true ? <span className="badge bg-emerald-100 text-emerald-800">✓ Correct</span> : i.correct === false ? <span className="badge bg-rose-100 text-rose-800">Not correct</span> : <span className="text-xs text-slate-500">Not auto-marked</span>}
+                    <div className="mt-2">
+                      <button type="button" className="text-xs font-semibold text-blue-800 underline" onClick={() => shareAnswer(i, !i.shared)}>
+                        {i.shared ? "Unshare from class wall" : "Share to class wall"}
+                      </button>
+                    </div>
                   </td>
                   <td className="p-3 align-top">
                     {i.flags.length === 0 ? <span className="text-xs text-slate-400">No flags</span> : <>

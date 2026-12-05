@@ -83,6 +83,7 @@ CREATE TABLE IF NOT EXISTS sessions(
   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','archived')),
   class_wall_open INTEGER NOT NULL DEFAULT 1,
   results_visible INTEGER NOT NULL DEFAULT 0,
+  automark_enabled INTEGER NOT NULL DEFAULT 0,
   source_template_id INTEGER,
   source_version INTEGER,
   pedagogy_notes TEXT NOT NULL DEFAULT '',
@@ -123,6 +124,22 @@ CREATE TABLE IF NOT EXISTS question_chat(
   storage_name TEXT NOT NULL DEFAULT '',
   excerpt TEXT NOT NULL DEFAULT '',
   PRIMARY KEY(session_id, part, question_key)
+);
+CREATE TABLE IF NOT EXISTS answer_shares(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  part INTEGER NOT NULL,
+  question_key TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  published_at INTEGER NOT NULL,
+  UNIQUE(session_id, student_id, part, question_key)
+);
+CREATE TABLE IF NOT EXISTS answer_share_reactions(
+  share_id INTEGER NOT NULL REFERENCES answer_shares(id) ON DELETE CASCADE,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  reaction TEXT NOT NULL CHECK(reaction IN ('like','heart')),
+  PRIMARY KEY(share_id, student_id)
 );
 CREATE TABLE IF NOT EXISTS question_activity(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -470,6 +487,7 @@ function migrate(db: DB) {
   if (!sessionCols.has("qa_open")) db.exec("ALTER TABLE sessions ADD COLUMN qa_open INTEGER NOT NULL DEFAULT 1");
   if (!sessionCols.has("class_wall_open")) db.exec("ALTER TABLE sessions ADD COLUMN class_wall_open INTEGER NOT NULL DEFAULT 1");
   if (!sessionCols.has("results_visible")) db.exec("ALTER TABLE sessions ADD COLUMN results_visible INTEGER NOT NULL DEFAULT 0");
+  if (!sessionCols.has("automark_enabled")) db.exec("ALTER TABLE sessions ADD COLUMN automark_enabled INTEGER NOT NULL DEFAULT 0");
   // Optional email a student chooses to give so the teacher can send them their files later.
   if (!cols.has("email")) db.exec("ALTER TABLE students ADD COLUMN email TEXT NOT NULL DEFAULT ''");
   // Which groups a comparison or discussion draft covered (null = all groups).

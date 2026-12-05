@@ -36,6 +36,7 @@ const sid = created.json.id;
 const detail = (await api(t,"GET",`/teacher/sessions/${sid}`)).json;
 ok("new part has default title", detail.parts[0].title === "Part 1: Designing the Investigation");
 ok("new part defaults to group entries", detail.parts[0].entryMode === "group");
+ok("auto-marking starts switched off", detail.automarkEnabled===false);
 ok("new session defaults to Group 1 and Group 2", detail.groups[0].name === "Group 1" && detail.groups[1].name === "Group 2");
 ok("Part 1 starts with the new entry tags", detail.parts[0].entryTags[0] === "Overall design" && detail.parts[0].entryTags.includes("Reliability"));
 ok("Part 1 starts with the design hints", detail.parts[0].tagHints.length === 8 && detail.parts[0].tagHints[0].tag === "Overall design");
@@ -91,7 +92,11 @@ ok("individual mode says so", annEntries.entryMode==="individual");
 const qkeys = savedQs.map((q) => q.key);
 ok("saved questions have stable keys", qkeys.every(Boolean) && new Set(qkeys).size === qkeys.length);
 const ans1 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[0],value:0});
-ok("correct MC answer is marked correct", ans1.status===200 && ans1.json.correct===true);
+ok("answers are not marked before the teacher enables auto-marking", ans1.status===200 && ans1.json.correct===null);
+const enableMarking = await api(t,"PATCH",`/teacher/sessions/${sid}`,{automarkEnabled:true});
+ok("teacher can enable auto-marking", enableMarking.status===200 && enableMarking.json.automarkEnabled===true);
+const ans1Later = (await api(s,"GET","/student/entries?part=1")).json.answers[qkeys[0]];
+ok("existing answers are marked once enabled", ans1Later.correct===true);
 const ans2 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[1],value:1});
 ok("wrong TF answer is marked wrong", ans2.status===200 && ans2.json.correct===false);
 const ans3 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[2],value:[0]});
@@ -152,6 +157,17 @@ ok("teacher can show the results page", showResults.status===200 && showResults.
 const myResults = (await api(s,"GET","/student/results")).json;
 ok("student sees their own marked answers", myResults.parts[0].questions.length>=5 && myResults.parts[0].score.correct===2);
 ok("results do not reveal the answer key", !("correctAnswer" in myResults.parts[0].questions[0]));
+
+// Guiding-question answers can be shared and unshared on the class wall.
+const shareAnswer = await api(t,"POST",`/teacher/sessions/${sid}/answer-shares`,{studentId:(await api(s,"GET","/student/state")).json.student.id,part:1,key:qkeys[0]});
+ok("teacher can share an answer to the class wall", shareAnswer.status===200 && shareAnswer.json.shared===true);
+const wallAnswers = (await api(s,"GET","/student/class")).json.answerShares;
+ok("the shared answer appears on the class wall", wallAnswers.some((a) => a.question && a.answer===0));
+const classmateReact = await api(s2,"PUT",`/student/answer-shares/${shareAnswer.json.shareId}/reaction`,{reaction:"like"});
+ok("a classmate can react to a shared answer", classmateReact.status===200 && classmateReact.json.reactions.like===1);
+const unshareAnswer = await api(t,"DELETE",`/teacher/sessions/${sid}/answer-shares/${shareAnswer.json.shareId}`);
+ok("teacher can unshare a guiding answer", unshareAnswer.status===200);
+ok("unshared answer leaves the class wall", (await api(s,"GET","/student/class")).json.answerShares.length===0);
 
 // The class wall can be closed and reopened by the teacher.
 const openWall = (await api(s,"GET","/student/class")).json;

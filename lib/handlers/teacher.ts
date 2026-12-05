@@ -11,6 +11,7 @@ import { revokeStudentTokens } from "../auth";
 import { timerFor } from "../timers";
 import { plainText } from "../text";
 import { projectorData } from "../projector";
+import { answerSharesFor } from "../answer-shares";
 import { answerSubmissionInfo, scoresFor } from "../questions";
 
 /* ---------- Sessions list / create ---------- */
@@ -107,6 +108,7 @@ function sessionDetail(s: Row) {
     anonymiseSharing: !!num(s.anonymise_sharing),
     classWallOpen: s.class_wall_open == null ? true : !!num(s.class_wall_open),
     resultsVisible: s.results_visible == null ? false : !!num(s.results_visible),
+    automarkEnabled: s.automark_enabled == null ? false : !!num(s.automark_enabled),
     critiquePrompts: critiquePromptsOf(s),
     entryTags: entryTagsFor(sid),
     designTagHints: designHintsFor(sid),
@@ -232,6 +234,10 @@ function updateSessionSettings(ctx: Ctx) {
     } else {
       if ("title" in b) run("UPDATE sessions SET title=? WHERE id=?", str(b.title, 150, "Session title"), sid);
       if ("anonymiseSharing" in b) run("UPDATE sessions SET anonymise_sharing=? WHERE id=?", b.anonymiseSharing ? 1 : 0, sid);
+      if ("automarkEnabled" in b) {
+        if (typeof b.automarkEnabled !== "boolean") throw bad("Choose whether auto-marking is on.");
+        run("UPDATE sessions SET automark_enabled=? WHERE id=?", b.automarkEnabled ? 1 : 0, sid);
+      }
       if ("resultsVisible" in b) {
         if (typeof b.resultsVisible !== "boolean") throw bad("Choose whether students can see their results.");
         run("UPDATE sessions SET results_visible=? WHERE id=?", b.resultsVisible ? 1 : 0, sid);
@@ -491,7 +497,8 @@ route("GET", previewPath, (ctx) => {
 });
 route("GET", `${previewPath}/class`, (ctx) => {
   const s = ownSetupSession(ctx, ctx.params.id);
-  return classBoardFor(s);
+  const prefix = `/api/teacher/sessions/${num(s.id)}/student-view`;
+  return { ...classBoardFor(s), answerShares: answerSharesFor(s, undefined, prefix) };
 });
 for (const suffix of ["/parts/:n/attachment", "/parts/:n/tasks/:taskId/attachment"]) {
   route("GET", `${previewPath}${suffix}`, (ctx) => {
@@ -685,7 +692,7 @@ route("GET", "/teacher/sessions/:id/status", (ctx) => {
       online: !!m.last_beat && now() - num(m.last_beat) < ONLINE_WINDOW_MS,
       individualSubmissions: [1, 2, 3].map((part) => ({ part, ...individualSubmissionInfo(num(m.id), part) })),
       timers: [1, 2, 3].map((part) => ({ part, ...timerFor(sid, part, num(m.id)) })),
-      scores: scoresFor(num(m.id), sid),
+      scores: (num(s.automark_enabled ?? 0) ? scoresFor(num(m.id), sid) : scoresFor(num(m.id), sid).map((x) => ({ ...x, graded: 0, correct: 0 }))),
       answerSubmissions: [1, 2, 3].map((part) => ({ part, ...answerSubmissionInfo(num(m.id), part) })),
     }));
     const parts = [1, 2, 3].map((part) => ({

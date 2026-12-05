@@ -16,6 +16,8 @@ interface ResultAnswer {
   imageUrl: string | null;
 }
 
+interface ResultsResp { parts: ResultPart[]; resultsVisible: boolean; automarkEnabled: boolean }
+
 interface ResultPart {
   part: number;
   title: string;
@@ -25,7 +27,7 @@ interface ResultPart {
 
 /** The teacher-controlled results wall. It shows the student's own answers and auto-marked score. */
 export function MyResults() {
-  const { data, error, loading, refresh } = usePoll<{ parts: ResultPart[]; resultsVisible: boolean }>("/student/results", 10000);
+  const { data, error, loading, refresh } = usePoll<ResultsResp>("/student/results", 10000);
   if (loading && !data) return <Spinner label="Loading your results…" />;
   if (error && !data) return <ErrorBox message={error.message} onRetry={refresh} />;
   if (!data) return null;
@@ -45,6 +47,7 @@ export function MyResults() {
 
   return (
     <div className="space-y-5">
+      {!data.automarkEnabled && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Auto-marking is not switched on yet. Your answers are saved, but no correct / not-correct marks are shown.</div>}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
         <span>These are your own answers and the marks for questions with an answer key. Your teacher has made this page visible to you.</span>
         <a className="btn-ghost btn-sm" href="/api/student/download-answers.docx?part=all" download>⬇ My answers (Word)</a>

@@ -20,6 +20,7 @@ interface EntriesResp {
   individualSubmission: Submission;
   answers?: Record<string, { value: unknown; correct: boolean | null; hasPhoto?: boolean; updatedAt: number }>;
   answerSubmission?: Submission;
+  automarkEnabled?: boolean;
 }
 
 export interface QaRuntime {
@@ -452,6 +453,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
 
   // Guiding-question answers save on every change and come back marked when the teacher set an answer key.
   const answers = data?.answers ?? {};
+  const automark = !!data?.automarkEnabled;
   const answerSubmission = data?.answerSubmission ?? info.answerSubmission ?? { status: "draft", revision: 0, submittedAt: null };
   const answersSubmitted = answerSubmission.status === "submitted";
   const onAnswer = useCallback(async (key: string, value: unknown, image?: string | null) => {
@@ -588,7 +590,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   if (!entriesOn) return (
     <div className="space-y-5">
       <StudentPartInstructions info={info} qa={qa} />
-      {allQuestions.length > 0 && marked.length > 0 && (
+      {automark && allQuestions.length > 0 && marked.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white p-3 text-sm" role="status">
           <span className="font-semibold text-blue-950">Auto-marked answers: {correctCount} of {allQuestions.length} correct</span>
           <span className="text-xs text-slate-600">Answers save as you change them.</span>
@@ -617,7 +619,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   return (
     <div className="space-y-5">
       <StudentPartInstructions info={info} qa={qa} />
-      {allQuestions.length > 0 && marked.length > 0 && (
+      {automark && allQuestions.length > 0 && marked.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white p-3 text-sm" role="status">
           <span className="font-semibold text-blue-950">Auto-marked answers: {correctCount} of {allQuestions.length} correct</span>
           <span className="text-xs text-slate-600">You can change your answers any time before you submit.</span>

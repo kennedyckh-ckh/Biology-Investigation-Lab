@@ -5,7 +5,7 @@ import { partTitle, LIMITS, isAnswerable, choicesOf, isGraded, QUESTION_TYPES, t
 import { receiveInstructionFile, removeInstructionFile } from "../instruction-files";
 import { extractPdfText } from "../pdf-text";
 import { passagesFromText, nudgeReply } from "../hintbot";
-import { chatEnabled, chatName, partConfig, setQuestions, touchDesignTemplate } from "../sessions";
+import { automarkEnabled, chatEnabled, chatName, partConfig, setQuestions, touchDesignTemplate } from "../sessions";
 import { parseInstructionsDocx } from "../docx-import";
 import { answerQuestion, answerSnapshot, answerSubmissionInfo, answersFor, findQuestion, questionsOf, scoreFor } from "../questions";
 import { assertSubmissionAllowed } from "../timers";
@@ -162,9 +162,10 @@ route("GET", "/student/parts/:n/answers", (ctx) => {
   assertStudentCanRead(sc, part);
   const sid = num(sc.session.id);
   const answers = answersFor(num(sc.student.id), part);
+  const marked = automarkEnabled(sid);
   const graded = questionsOf(sid, part).filter((q) => isAnswerable(q.question.type));
   return {
-    answers,
+    answers: marked ? answers : Object.fromEntries(Object.entries(answers).map(([k, a]) => [k, { ...a, correct: null }])),
     submission: answerSubmissionInfo(num(sc.student.id), part),
     gradedTotal: graded.filter((q) => (q.question.correct?.length ?? 0) > 0).length,
     questions: graded.map((q) => ({ key: q.key, type: q.question.type, taskId: q.taskId })),
@@ -211,7 +212,7 @@ route("POST", "/student/parts/:n/answers", (ctx) => {
     sid, part, studentId, key, JSON.stringify(value), correct === null ? null : correct ? 1 : 0, imageFile, now()
   );
   if (oldFile && oldFile !== imageFile) deleteImageFile(oldFile);
-  return { key, value, correct, hasPhoto: !!imageFile, updatedAt: now() };
+  return { key, value, correct: automarkEnabled(sid) ? correct : null, hasPhoto: !!imageFile, updatedAt: now() };
 });
 
 /** The photo a student attached to one guiding-question answer. */
@@ -255,7 +256,7 @@ route("GET", "/teacher/sessions/:id/students/:studentId/parts/:part/answers", (c
         choices: choicesOf(q.question),
         correct: q.question.correct ?? [],
         answer: a?.value ?? null,
-        correctAnswer: a?.correct ?? null,
+        correctAnswer: automarkEnabled(sid) ? a?.correct ?? null : null,
         hasPhoto: !!a?.hasPhoto,
         updatedAt: a?.updatedAt ?? null,
         imageUrl: a?.hasPhoto ? `/api/teacher/sessions/${sid}/students/${studentId}/parts/${part}/answers/${encodeURIComponent(q.key)}/image?v=${a?.updatedAt ?? 0}` : null,
@@ -646,6 +647,7 @@ interface AnswerRow {
   choices: string[]; answer: unknown; correct: boolean | null; hasPhoto: boolean;
   imageUrl: string | null; submittedAt: number | null; flags: string[]; pastedChars: number;
   typedChars: number; pasteEvents: number; answerChars: number; pasteText: string;
+  shared: boolean; shareId: number | null;
 }
 
 function collectAnswers(sessionId: number, session: Row) {
@@ -661,6 +663,8 @@ function collectAnswers(sessionId: number, session: Row) {
     if (a.kind === "typing") cur.typed += num(a.chars);
     activity.set(key, cur);
   }
+  const sharedMap = new Map(all("SELECT id,student_id,part,question_key FROM answer_shares WHERE session_id=?", sessionId)
+    .map((r) => [`${num(r.student_id)}:${num(r.part)}:${String(r.question_key)}`, num(r.id)]));
   const items: AnswerRow[] = [];
   for (const person of people) {
     const studentId = num(person.id);
@@ -684,11 +688,19 @@ function collectAnswers(sessionId: number, session: Row) {
           submittedAt: submission.status === "submitted" ? submission.submittedAt : null,
           flags, pastedChars: act.pasted, typedChars: act.typed, pasteEvents: act.events, answerChars: text.length,
           pasteText: (act.texts[0] ?? "").slice(0, 400),
+          shared: sharedMap.has(`${studentId}:${part}:${q.key}`),
+          shareId: sharedMap.get(`${studentId}:${part}:${q.key}`) ?? null,
         });
       }
     }
   }
-  return { items, resultsVisible: session.results_visible == null ? false : !!num(session.results_visible) };
+  const marked = !!num(session.automark_enabled ?? 0);
+  if (!marked) for (const item of items) item.correct = null;
+  return {
+    items,
+    resultsVisible: session.results_visible == null ? false : !!num(session.results_visible),
+    automarkEnabled: marked,
+  };
 }
 
 route("GET", "/teacher/sessions/:id/answers", (ctx) => {
@@ -696,6 +708,7 @@ route("GET", "/teacher/sessions/:id/answers", (ctx) => {
   const data = collectAnswers(num(s.id), s);
   return {
     resultsVisible: data.resultsVisible,
+    automarkEnabled: data.automarkEnabled,
     items: data.items,
     summary: {
       answers: data.items.length,
@@ -705,6 +718,67 @@ route("GET", "/teacher/sessions/:id/answers", (ctx) => {
       correct: data.items.filter((i) => i.correct === true).length,
     },
   };
+});
+
+route("POST", "/teacher/sessions/:id/answer-shares", (ctx) => {
+  const s = ownSession(ctx, ctx.params.id);
+  const sid = num(s.id);
+  const studentId = Number(ctx.body?.studentId);
+  const part = partNo(ctx.body?.part);
+  const key = str(ctx.body?.key, 120, "Question");
+  const student = get("SELECT id FROM students WHERE id=? AND session_id=?", studentId, sid);
+  if (!student) throw notFound("Student not found in this session.");
+  if (!answersFor(studentId, part)[key]) throw bad("That student has not answered this question yet.");
+  const existing = get("SELECT id FROM answer_shares WHERE session_id=? AND student_id=? AND part=? AND question_key=?", sid, studentId, part, key);
+  if (existing) return { shareId: num(existing.id), shared: true };
+  const seq = num(get("SELECT COALESCE(MAX(seq),0)+1 AS n FROM answer_shares WHERE session_id=?", sid)!.n);
+  const id = run("INSERT INTO answer_shares(session_id,student_id,part,question_key,seq,published_at) VALUES(?,?,?,?,?,?)", sid, studentId, part, key, seq, now()).id;
+  audit("staff", ctx.auth.staff!.id, "answer_share.publish", `session:${sid}:student:${studentId}:part:${part}`);
+  return { shareId: id, shared: true };
+});
+
+route("DELETE", "/teacher/sessions/:id/answer-shares/:shareId", (ctx) => {
+  const s = ownSession(ctx, ctx.params.id);
+  const r = run("DELETE FROM answer_shares WHERE id=? AND session_id=?", Number(ctx.params.shareId), num(s.id));
+  if (!r.changes) throw notFound();
+  return { ok: true };
+});
+
+route("PUT", "/student/answer-shares/:id/reaction", (ctx) => {
+  const sc = requireStudent(ctx);
+  const id = Number(ctx.params.id);
+  const share = get("SELECT student_id,session_id FROM answer_shares WHERE id=?", id);
+  if (!share || num(share.session_id) !== num(sc.session.id)) throw notFound("That answer is not shared with your class.");
+  const studentId = num(sc.student.id);
+  if (num(share.student_id) === studentId) throw forbidden("You can only react to classmates' answers.");
+  const reaction = ctx.body?.reaction;
+  if (reaction === null) run("DELETE FROM answer_share_reactions WHERE share_id=? AND student_id=?", id, studentId);
+  else if (reaction === "like" || reaction === "heart") run("INSERT INTO answer_share_reactions(share_id,student_id,reaction) VALUES(?,?,?) ON CONFLICT(share_id,student_id) DO UPDATE SET reaction=excluded.reaction", id, studentId, reaction);
+  else throw bad("Choose Like or Heart.");
+  const counts = { like: 0, heart: 0 };
+  for (const r of all("SELECT reaction,COUNT(*) AS n FROM answer_share_reactions WHERE share_id=? GROUP BY reaction", id)) counts[r.reaction as "like" | "heart"] = num(r.n);
+  const mine = get("SELECT reaction FROM answer_share_reactions WHERE share_id=? AND student_id=?", id, studentId)?.reaction ?? null;
+  return { reactions: { ...counts, mine }, canReact: true };
+});
+
+route("GET", "/student/answer-shares/:id/image", (ctx) => {
+  const sc = requireStudent(ctx, { allowArchived: true });
+  const share = get("SELECT session_id,student_id,part,question_key FROM answer_shares WHERE id=?", Number(ctx.params.id));
+  if (!share || num(share.session_id) !== num(sc.session.id)) throw notFound();
+  const row = get("SELECT image_file FROM question_responses WHERE student_id=? AND part=? AND question_key=?", num(share.student_id), num(share.part), String(share.question_key));
+  const img = row?.image_file ? readImage(String(row.image_file)) : null;
+  if (!img) throw notFound("No photo is attached to that answer.");
+  return new Response(new Uint8Array(img.data), { headers: { "Content-Type": img.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=60", "Content-Disposition": "inline" } });
+});
+
+route("GET", "/teacher/sessions/:id/student-view/answer-shares/:shareId/image", (ctx) => {
+  const s = ownSetupSession(ctx, ctx.params.id);
+  const share = get("SELECT student_id,part,question_key FROM answer_shares WHERE id=? AND session_id=?", Number(ctx.params.shareId), num(s.id));
+  if (!share) throw notFound();
+  const row = get("SELECT image_file FROM question_responses WHERE student_id=? AND part=? AND question_key=?", num(share.student_id), num(share.part), String(share.question_key));
+  const img = row?.image_file ? readImage(String(row.image_file)) : null;
+  if (!img) throw notFound();
+  return new Response(new Uint8Array(img.data), { headers: { "Content-Type": img.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=60", "Content-Disposition": "inline" } });
 });
 
 route("GET", "/teacher/sessions/:id/export-answers.xlsx", (ctx) => {
@@ -744,6 +818,7 @@ route("GET", "/student/results", (ctx) => {
   if (!num(get("SELECT results_visible FROM sessions WHERE id=?", sid)?.results_visible ?? 0)) {
     throw forbidden("Your teacher has not shared the answer results yet.", "results_hidden");
   }
+  const marked = automarkEnabled(sid);
   const parts = [1, 2, 3].map((part) => {
     const answers = answersFor(num(sc.student.id), part);
     const questions = questionsOf(sid, part).filter((q) => isAnswerable(q.question.type)).map((q) => {
@@ -757,12 +832,13 @@ route("GET", "/student/results", (ctx) => {
         choices: choicesOf(q.question),
         answered: !!a,
         answer: a?.value ?? null,
-        correct: a?.correct ?? null,
+        correct: marked ? a?.correct ?? null : null,
         hasPhoto: !!a?.hasPhoto,
         imageUrl: a?.hasPhoto ? `/api/student/parts/${part}/answers/${encodeURIComponent(q.key)}/image?v=${a?.updatedAt ?? 0}` : null,
       };
     }).filter((q) => q.answered || q.hasPhoto);
-    return { part, title: partTitle(part, get("SELECT title FROM session_parts WHERE session_id=? AND part=?", sid, part)?.title), questions, score: scoreFor(num(sc.student.id), sid, part) };
+    const score = scoreFor(num(sc.student.id), sid, part);
+    return { part, title: partTitle(part, get("SELECT title FROM session_parts WHERE session_id=? AND part=?", sid, part)?.title), questions, score: marked ? score : { answered: score.answered, graded: 0, correct: 0 }, automarkEnabled: marked };
   });
-  return { parts: parts.filter((p) => p.questions.length > 0), resultsVisible: true };
+  return { parts: parts.filter((p) => p.questions.length > 0), resultsVisible: true, automarkEnabled: marked };
 });

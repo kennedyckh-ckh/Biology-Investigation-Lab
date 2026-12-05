@@ -10,12 +10,13 @@ import {
   onlineEditors,
 } from "../authz";
 import { entriesWhere, validateTag, validateTable, saveImage, deleteImageFile, readImage } from "../entries";
-import { entryTagsFor, entriesEnabledFor, studentPart } from "../sessions";
+import { automarkEnabled, entryTagsFor, entriesEnabledFor, studentPart } from "../sessions";
 import { classBoardFor, critiquePromptsOf, reactionsFor } from "../sharing";
 import { attachmentRow, downloadExtraFile, downloadInstructionFile, extraRow } from "../instruction-files";
 import { LIMITS, ONLINE_WINDOW_MS, partTitle } from "../constants";
 import { aiPolicyFor } from "../ai-policy";
 import { answerSubmissionInfo, answersFor } from "../questions";
+import { answerSharesFor } from "../answer-shares";
 import { assertSubmissionAllowed } from "../timers";
 
 route("GET", "/student/state", (ctx) => {
@@ -102,9 +103,11 @@ route("GET", "/student/entries", (ctx) => {
     part
   ).map((e) => ({ ...e, mine: e.studentId === num(sc.student.id) }));
   const editing = mode === "individual" ? [] : onlineEditors(num(sc.group.id), part, num(sc.student.id)).map((r) => ({ studentId: num(r.student_id), name: r.name, entryId: num(r.editing_entry_id) }));
+  const marked = automarkEnabled(num(sc.session.id));
+  const answers = answersFor(num(sc.student.id), part);
   return {
-    entries, editing, entryMode: mode, entriesEnabled: entriesOn,
-    answers: answersFor(num(sc.student.id), part),
+    entries, editing, entryMode: mode, entriesEnabled: entriesOn, automarkEnabled: marked,
+    answers: marked ? answers : Object.fromEntries(Object.entries(answers).map(([k, a]) => [k, { ...a, correct: null }])),
     answerSubmission: answerSubmissionInfo(num(sc.student.id), part),
     submission: submissionInfo(num(sc.group.id), part),
     individualSubmission: individualSubmissionInfo(num(sc.student.id), part),
@@ -317,7 +320,7 @@ route("GET", "/student/reference", (ctx) => {
 
 route("GET", "/student/class", (ctx) => {
   const sc = requireStudent(ctx);
-  return classBoardFor(sc.session, num(sc.student.id));
+  return { ...classBoardFor(sc.session, num(sc.student.id)), answerShares: answerSharesFor(sc.session, num(sc.student.id)) };
 });
 
 route("POST", "/student/critiques", (ctx) => {

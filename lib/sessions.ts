@@ -424,3 +424,9 @@ export function entriesEnabledFor(sessionId: number, part: number): boolean {
   const r = get("SELECT entries_enabled FROM session_parts WHERE session_id=? AND part=?", sessionId, part);
   return !r || r.entries_enabled == null || !!num(r.entries_enabled);
 }
+
+
+/** Auto-marking is opt-in: until the teacher enables it, marks are stored but never shown. */
+export function automarkEnabled(sessionId: number): boolean {
+  return !!num(get("SELECT automark_enabled FROM sessions WHERE id=?", sessionId)?.automark_enabled ?? 0);
+}

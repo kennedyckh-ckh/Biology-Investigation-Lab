@@ -26,6 +26,14 @@ interface ClassResp {
   ai: { id: number; kind: string; part: number; content: AiContent }[];
   prompts: { key: string; label: string }[];
   promptsByPart: Record<number, { key: string; label: string }[]>;
+  answerShares?: AnswerShare[];
+}
+
+interface AnswerShare {
+  shareId: number; part: number; partTitle: string; question: string; criterion: string;
+  type: string; taskTitle: string; choices: string[]; answer: unknown; hasPhoto: boolean;
+  imageUrl: string | null; label: string; canReact: boolean;
+  reactions: { like: number; heart: number; mine: PeerReaction | null };
 }
 
 export function ClassBoard({ previewEndpoint }: { previewEndpoint?: string } = {}) {
@@ -70,6 +78,17 @@ export function ClassBoard({ previewEndpoint }: { previewEndpoint?: string } = {
                 <AiView content={d.content} />
               </div>
             ))}
+          </div>
+        </section>
+      )}
+
+      {!!data.answerShares?.length && (
+        <section className="space-y-3">
+          <WorkspaceHeading icon="question">Answers to guiding questions</WorkspaceHeading>
+          <div className="grid gap-4 lg:grid-cols-2">
+            {data.answerShares.map((a) => <AnswerShareCard key={a.shareId} a={a} readOnly={!!previewEndpoint} onReaction={(reactions) => {
+              setData((cur) => cur && { ...cur, answerShares: cur.answerShares?.map((x) => x.shareId === a.shareId ? { ...x, reactions } : x) });
+            }} />)}
           </div>
         </section>
       )}
@@ -196,6 +215,62 @@ function ShareCard({ s, prompts, readOnly, onChanged, onReaction }: {
           <p className="text-xs text-slate-500">Your teacher has not turned on critique prompts for this stage.</p>
         )}
       </div>
+    </article>
+  );
+}
+
+
+function AnswerShareCard({ a, readOnly, onReaction }: {
+  a: AnswerShare; readOnly: boolean;
+  onReaction: (reactions: AnswerShare["reactions"]) => void;
+}) {
+  const toast = useToast();
+  const [reacting, setReacting] = useState(false);
+  async function react(reaction: PeerReaction) {
+    setReacting(true);
+    try {
+      const result = await api<{ reactions: AnswerShare["reactions"] }>("PUT", `/student/answer-shares/${a.shareId}/reaction`, {
+        reaction: a.reactions.mine === reaction ? null : reaction,
+      });
+      onReaction(result.reactions);
+    } catch (e) {
+      toast((e as ApiError).message, "err");
+    } finally { setReacting(false); }
+  }
+  const text = Array.isArray(a.answer)
+    ? (a.answer as number[]).map((i) => a.choices[i]).filter(Boolean).join(", ")
+    : a.type === "mc" || a.type === "tf" ? a.choices[Number(a.answer)] ?? String(a.answer ?? "") : String(a.answer ?? "");
+  return (
+    <article className="card flex flex-col gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="font-bold text-slate-900">{a.label}</h4>
+        <div className="flex items-center gap-2">
+          <span className="badge bg-blue-50 text-blue-900">{a.partTitle}</span>
+          {a.criterion && <span className="badge bg-violet-100 text-violet-800">{a.criterion}</span>}
+        </div>
+      </div>
+      {a.taskTitle && <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{a.taskTitle}</p>}
+      <p className="text-sm font-semibold text-slate-900">{a.question}</p>
+      {a.hasPhoto && a.imageUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={a.imageUrl} alt="Photo attached to the shared answer" className="max-h-72 w-auto max-w-full rounded-lg border border-slate-200 object-contain" />
+      )}
+      {a.type !== "photo" && <p className="whitespace-pre-wrap break-words text-sm text-slate-700">{text || "No text answer."}</p>}
+      {!readOnly && a.canReact ? (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Reactions">
+          {(["like", "heart"] as const).map((reaction) => (
+            <button key={reaction} type="button" className={`btn-ghost min-h-11 ${a.reactions.mine === reaction ? (reaction === "like" ? "bg-amber-50 text-amber-800" : "bg-rose-50 text-rose-700") : ""}`}
+              aria-label={`${reaction === "like" ? "Star" : "Heart"} ${a.reactions[reaction]}`} aria-pressed={a.reactions.mine === reaction} disabled={reacting} onClick={() => react(reaction)}>
+              <ReactionIcon reaction={reaction} filled={a.reactions.mine === reaction} /> <span className="tabular-nums">{a.reactions[reaction]}</span>
+            </button>
+          ))}
+        </div>
+      ) : (
+        <p className="flex gap-4 text-sm text-slate-600">
+          <span className="inline-flex items-center gap-1"><ReactionIcon reaction="like" />{a.reactions.like}</span>
+          <span className="inline-flex items-center gap-1"><ReactionIcon reaction="heart" />{a.reactions.heart}</span>
+        </p>
+      )}
     </article>
   );
 }

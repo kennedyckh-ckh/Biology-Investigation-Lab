@@ -30,6 +30,7 @@ export interface SessionDetail {
   anonymiseSharing: boolean;
   classWallOpen: boolean;
   resultsVisible: boolean;
+  automarkEnabled: boolean;
   critiquePrompts: { key: string; label: string; enabled: boolean }[];
   entryTags: string[];
   designTagHints: DesignTagHint[];
