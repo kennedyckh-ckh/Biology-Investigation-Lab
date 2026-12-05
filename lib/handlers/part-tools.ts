@@ -1,5 +1,5 @@
 import { route, bad, forbidden, notFound, str, partNo, HttpError, type Ctx } from "../router";
-import { all, get, run, tx, now, num, audit } from "../db";
+import { all, get, run, tx, now, num, audit, type Row } from "../db";
 import { requireStudent, assertStudentCanRead, assertStudentCanEdit, ownSetupSession, ownSession, mustBeActive, requireTeacher } from "../authz";
 import { partTitle, LIMITS, isAnswerable, choicesOf, isGraded, QUESTION_TYPES, type GuidingQuestion } from "../constants";
 import { receiveInstructionFile, removeInstructionFile } from "../instruction-files";
@@ -7,10 +7,11 @@ import { extractPdfText } from "../pdf-text";
 import { passagesFromText, nudgeReply } from "../hintbot";
 import { chatEnabled, chatName, partConfig, setQuestions, touchDesignTemplate } from "../sessions";
 import { parseInstructionsDocx } from "../docx-import";
-import { answerQuestion, answerSnapshot, answerSubmissionInfo, answersFor, findQuestion, questionsOf } from "../questions";
+import { answerQuestion, answerSnapshot, answerSubmissionInfo, answersFor, findQuestion, questionsOf, scoreFor } from "../questions";
 import { assertSubmissionAllowed } from "../timers";
 import { deleteImageFile, entriesWhere, readImage, saveImage } from "../entries";
 import { docx, type DocBlock } from "../docx";
+import { xlsx, type Sheet } from "../xlsx";
 import { plainText } from "../text";
 import { UPLOAD_DIR } from "../db";
 import path from "node:path";
@@ -543,4 +544,161 @@ route("GET", "/teacher/sessions/:id/export-instructions.docx", (ctx) => {
       "Cache-Control": "no-store",
     },
   });
+});
+
+
+/* ---------------- Tracking guiding-question writing ---------------- */
+
+route("POST", "/student/parts/:n/question-activity", (ctx) => {
+  const sc = requireStudent(ctx);
+  const part = partNo(ctx.params.n);
+  assertStudentCanRead(sc, part);
+  const key = str(ctx.body?.key, 120, "Question");
+  const found = findQuestion(num(sc.session.id), part, key);
+  if (!found) throw notFound("That guiding question is not available.");
+  const events = Array.isArray(ctx.body?.events) ? ctx.body.events.slice(0, 60) : [];
+  let stored = 0;
+  for (const raw of events) {
+    if (!raw || typeof raw !== "object") continue;
+    const e = raw as { kind?: unknown; chars?: unknown; text?: unknown; ms?: unknown };
+    const kind = e.kind === "paste" || e.kind === "typing" || e.kind === "away" ? e.kind : null;
+    if (!kind) continue;
+    const chars = Math.max(0, Math.min(20_000, Number(e.chars) || 0));
+    const text = typeof e.text === "string" ? e.text.slice(0, 2000) : "";
+    const ms = kind === "away" ? Math.max(0, Math.min(3_600_000, Number(e.ms) || 0)) : 0;
+    run(
+      "INSERT INTO question_activity(session_id,student_id,part,question_key,kind,chars,detail,at) VALUES(?,?,?,?,?,?,?,?)",
+      num(sc.session.id), num(sc.student.id), part, key, kind, kind === "away" ? 0 : chars, kind === "away" ? String(ms) : text, now()
+    );
+    stored++;
+  }
+  return { stored };
+});
+
+/* ---------------- Teacher: all guiding answers, marking, tracking, download ---------------- */
+
+interface AnswerRow {
+  studentId: number; student: string; className: string; classNo: string; group: string;
+  part: number; partTitle: string; key: string; taskTitle: string; text: string; type: string;
+  choices: string[]; answer: unknown; correct: boolean | null; hasPhoto: boolean;
+  imageUrl: string | null; submittedAt: number | null; flags: string[]; pastedChars: number;
+  typedChars: number; pasteEvents: number; answerChars: number; pasteText: string;
+}
+
+function collectAnswers(sessionId: number, session: Row) {
+  const people = all(
+    "SELECT s.id,s.name,s.class,s.class_no,g.name AS group_name FROM students s JOIN groups g ON g.id=s.group_id WHERE s.session_id=? AND s.placeholder=0 ORDER BY g.id,s.class,s.class_no,s.name",
+    sessionId
+  );
+  const activity = new Map<string, { pasted: number; events: number; typed: number; texts: string[] }>();
+  for (const a of all("SELECT student_id,part,question_key,kind,chars,detail FROM question_activity WHERE session_id=?", sessionId)) {
+    const key = `${num(a.student_id)}:${num(a.part)}:${String(a.question_key)}`;
+    const cur = activity.get(key) ?? { pasted: 0, events: 0, typed: 0, texts: [] };
+    if (a.kind === "paste") { cur.pasted += num(a.chars); cur.events += 1; if (a.detail) cur.texts.push(String(a.detail)); }
+    if (a.kind === "typing") cur.typed += num(a.chars);
+    activity.set(key, cur);
+  }
+  const items: AnswerRow[] = [];
+  for (const person of people) {
+    const studentId = num(person.id);
+    for (const part of [1, 2, 3]) {
+      const answers = answersFor(studentId, part);
+      const submission = answerSubmissionInfo(studentId, part);
+      for (const q of questionsOf(sessionId, part)) {
+        const a = answers[q.key];
+        if (!a) continue;
+        const text = typeof a.value === "string" ? a.value : Array.isArray(a.value) ? a.value.join(", ") : String(a.value ?? "");
+        const act = activity.get(`${studentId}:${part}:${q.key}`) ?? { pasted: 0, events: 0, typed: 0, texts: [] };
+        const flags: string[] = [];
+        if (act.pasted >= 120 || (act.pasted > 0 && text.length > 0 && act.pasted / text.length >= 0.4)) flags.push("Pasted text");
+        if (text.length >= 300 && act.typed < 40 && act.pasted === 0) flags.push("Long answer with almost no typing");
+        items.push({
+          studentId, student: String(person.name), className: String(person.class), classNo: String(person.class_no),
+          group: String(person.group_name), part, partTitle: partTitle(part, get("SELECT title FROM session_parts WHERE session_id=? AND part=?", sessionId, part)?.title),
+          key: q.key, taskTitle: q.taskTitle, text: q.question.text, type: q.question.type,
+          choices: choicesOf(q.question), answer: a.value, correct: a.correct, hasPhoto: a.hasPhoto,
+          imageUrl: a.hasPhoto ? `/api/teacher/sessions/${sessionId}/students/${studentId}/parts/${part}/answers/${encodeURIComponent(q.key)}/image?v=${a.updatedAt}` : null,
+          submittedAt: submission.status === "submitted" ? submission.submittedAt : null,
+          flags, pastedChars: act.pasted, typedChars: act.typed, pasteEvents: act.events, answerChars: text.length,
+          pasteText: (act.texts[0] ?? "").slice(0, 400),
+        });
+      }
+    }
+  }
+  return { items, resultsVisible: session.results_visible == null ? false : !!num(session.results_visible) };
+}
+
+route("GET", "/teacher/sessions/:id/answers", (ctx) => {
+  const s = ownSession(ctx, ctx.params.id);
+  const data = collectAnswers(num(s.id), s);
+  return {
+    resultsVisible: data.resultsVisible,
+    items: data.items,
+    summary: {
+      answers: data.items.length,
+      students: new Set(data.items.map((i) => i.studentId)).size,
+      flagged: data.items.filter((i) => i.flags.length > 0).length,
+      graded: data.items.filter((i) => i.correct !== null).length,
+      correct: data.items.filter((i) => i.correct === true).length,
+    },
+  };
+});
+
+route("GET", "/teacher/sessions/:id/export-answers.xlsx", (ctx) => {
+  const s = ownSession(ctx, ctx.params.id);
+  const sid = num(s.id);
+  const { items } = collectAnswers(sid, s);
+  const label = (i: AnswerRow) => Array.isArray(i.answer) ? i.choices.filter((_, c) => (i.answer as number[]).includes(c)).join(", ") : i.type === "mc" || i.type === "tf" ? i.choices[Number(i.answer)] ?? String(i.answer) : String(i.answer ?? "");
+  const answers: Sheet = {
+    name: "Guiding answers",
+    header: ["Student", "Class", "Class no.", "Group", "Part", "Task", "Question", "Type", "Answer", "Marked", "Flags", "Pasted characters", "Typed characters", "Photo", "Submitted"],
+    widths: [22, 8, 8, 14, 12, 18, 52, 20, 60, 10, 30, 12, 12, 8, 19],
+    rows: items.map((i) => [i.student, i.className, i.classNo, i.group, i.partTitle, i.taskTitle, i.text, i.type, label(i), i.correct === null ? "not auto-marked" : i.correct ? "correct" : "not correct", i.flags.join("; "), i.pastedChars, i.typedChars, i.hasPhoto ? "yes" : "no", i.submittedAt ? new Date(i.submittedAt).toISOString().slice(0, 19).replace("T", " ") : "not submitted"]),
+  };
+  const pastes: Sheet = {
+    name: "Pasted text",
+    header: ["Student", "Class", "Class no.", "Part", "Pasted text", "Characters", "When"],
+    widths: [22, 8, 8, 26, 100, 11, 19],
+    rows: all("SELECT s.name,s.class,s.class_no,qa.part,qa.detail,qa.chars,qa.at FROM question_activity qa JOIN students s ON s.id=qa.student_id WHERE qa.session_id=? AND qa.kind='paste' ORDER BY qa.at", sid)
+      .map((r) => [String(r.name), String(r.class), String(r.class_no), partTitle(num(r.part)), String(r.detail ?? ""), num(r.chars), new Date(num(r.at)).toISOString().slice(0, 19).replace("T", " ")]),
+  };
+  const buf = xlsx([answers, pastes]);
+  const name = `${safeFile(String(s.title))}_guiding_answers.xlsx`;
+  return new Response(new Uint8Array(buf), {
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="${name}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
+/* ---------------- Student: results page, only when the teacher shows it ---------------- */
+
+route("GET", "/student/results", (ctx) => {
+  const sc = requireStudent(ctx, { allowArchived: true });
+  const sid = num(sc.session.id);
+  if (!num(get("SELECT results_visible FROM sessions WHERE id=?", sid)?.results_visible ?? 0)) {
+    throw forbidden("Your teacher has not shared the answer results yet.", "results_hidden");
+  }
+  const parts = [1, 2, 3].map((part) => {
+    const answers = answersFor(num(sc.student.id), part);
+    const questions = questionsOf(sid, part).filter((q) => isAnswerable(q.question.type)).map((q) => {
+      const a = answers[q.key];
+      return {
+        key: q.key,
+        text: q.question.text,
+        type: q.question.type,
+        taskTitle: q.taskTitle,
+        choices: choicesOf(q.question),
+        answered: !!a,
+        answer: a?.value ?? null,
+        correct: a?.correct ?? null,
+        hasPhoto: !!a?.hasPhoto,
+        imageUrl: a?.hasPhoto ? `/api/student/parts/${part}/answers/${encodeURIComponent(q.key)}/image?v=${a?.updatedAt ?? 0}` : null,
+      };
+    }).filter((q) => q.answered || q.hasPhoto);
+    return { part, title: partTitle(part, get("SELECT title FROM session_parts WHERE session_id=? AND part=?", sid, part)?.title), questions, score: scoreFor(num(sc.student.id), sid, part) };
+  });
+  return { parts: parts.filter((p) => p.questions.length > 0), resultsVisible: true };
 });

@@ -106,6 +106,7 @@ function sessionDetail(s: Row) {
     status: s.status,
     anonymiseSharing: !!num(s.anonymise_sharing),
     classWallOpen: s.class_wall_open == null ? true : !!num(s.class_wall_open),
+    resultsVisible: s.results_visible == null ? false : !!num(s.results_visible),
     critiquePrompts: critiquePromptsOf(s),
     entryTags: entryTagsFor(sid),
     designTagHints: designHintsFor(sid),
@@ -231,6 +232,10 @@ function updateSessionSettings(ctx: Ctx) {
     } else {
       if ("title" in b) run("UPDATE sessions SET title=? WHERE id=?", str(b.title, 150, "Session title"), sid);
       if ("anonymiseSharing" in b) run("UPDATE sessions SET anonymise_sharing=? WHERE id=?", b.anonymiseSharing ? 1 : 0, sid);
+      if ("resultsVisible" in b) {
+        if (typeof b.resultsVisible !== "boolean") throw bad("Choose whether students can see their results.");
+        run("UPDATE sessions SET results_visible=? WHERE id=?", b.resultsVisible ? 1 : 0, sid);
+      }
       if ("classWallOpen" in b) {
         if (typeof b.classWallOpen !== "boolean") throw bad("Choose whether the class wall is open.");
         run("UPDATE sessions SET class_wall_open=? WHERE id=?", b.classWallOpen ? 1 : 0, sid);

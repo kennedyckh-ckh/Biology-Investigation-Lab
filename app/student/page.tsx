@@ -9,6 +9,7 @@ import { ClassBoard } from "@/components/student/class-board";
 import { QaWall } from "@/components/student/qa-wall";
 import { visibleStudentTab, WorkspaceNav, type StudentTab } from "@/components/student/workspace-nav";
 import { AiUsePage } from "@/components/student/ai-pages";
+import { MyResults } from "@/components/student/my-results";
 import type { StateResp } from "@/components/student/types";
 
 export default function StudentPage() {
@@ -52,7 +53,7 @@ export default function StudentPage() {
     </div>
   );
 
-  const tab = visibleStudentTab(data.parts, selectedTab, data.ai);
+  const tab = visibleStudentTab(data.parts, selectedTab, data.ai, data.session.resultsVisible);
   const current = typeof tab === "number" ? data.parts.find((p) => p.part === tab) : undefined;
   const hasRef = current && !current.locked && current.part > 1;
 
@@ -81,7 +82,7 @@ export default function StudentPage() {
       />
       {data.session.archived && <div className="bg-amber-100 px-4 py-2 text-center text-sm font-medium text-amber-900">This session has been archived. You can no longer make changes.</div>}
 
-      <WorkspaceNav parts={data.parts} tab={tab} onTab={setTab} showQa ai={data.ai} />
+      <WorkspaceNav parts={data.parts} tab={tab} onTab={setTab} showQa ai={data.ai} resultsVisible={data.session.resultsVisible} />
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         <div className={hasRef ? "grid gap-6 xl:grid-cols-[1fr_380px]" : ""}>
@@ -93,6 +94,7 @@ export default function StudentPage() {
               </div>
             ))}
             {tab === "class" && <ClassBoard />}
+            {tab === "results" && <MyResults />}
             {tab === "qa" && <QaWall />}
             {tab === "ai-use" && <AiUsePage />}
           </div>

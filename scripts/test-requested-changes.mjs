@@ -130,6 +130,26 @@ const teacherUnlockAnswers = await api(t,"POST",`/teacher/sessions/${sid}/studen
 ok("teacher can reopen submitted answers", teacherUnlockAnswers.status===200 && teacherUnlockAnswers.json.submission.status==="draft");
 ok("answers can be edited after reopening", (await api(s,"POST","/student/parts/1/answers",{key:qkeys[3],value:"Edited after reopening"})).status===200);
 
+// Answer tracking, teacher answers page and downloads.
+const pasteText = "This answer was copied from an AI tool and pasted into the box. ".repeat(6);
+const track = await api(s,"POST","/student/parts/1/question-activity",{key:qkeys[4],events:[{kind:"paste",chars:pasteText.length,text:pasteText},{kind:"typing",chars:12}]});
+ok("question writing activity is recorded", track.status===200 && track.json.stored===2);
+const allAnswers = (await api(t,"GET",`/teacher/sessions/${sid}/answers`)).json;
+ok("teacher answers page lists student answers", allAnswers.items.some((i) => i.key===qkeys[0] && i.student==="Ann"));
+ok("large pasted answers are flagged", allAnswers.items.some((i) => i.key===qkeys[4] && i.flags.includes("Pasted text")));
+ok("teacher summary counts flagged responses", allAnswers.summary.flagged>=1);
+const answersXlsx = await api(t,"GET",`/teacher/sessions/${sid}/export-answers.xlsx`);
+ok("teacher can download all answers", answersXlsx.status===200 && answersXlsx.buf.subarray(0,2).toString()==="PK");
+
+// Results page is hidden until the teacher shows it.
+const hiddenResults = await api(s,"GET","/student/results");
+ok("student results are hidden by default", hiddenResults.status===403 && hiddenResults.json.error==="results_hidden");
+const showResults = await api(t,"PATCH",`/teacher/sessions/${sid}`,{resultsVisible:true});
+ok("teacher can show the results page", showResults.status===200 && showResults.json.resultsVisible===true);
+const myResults = (await api(s,"GET","/student/results")).json;
+ok("student sees their own marked answers", myResults.parts[0].questions.length>=5 && myResults.parts[0].score.correct===2);
+ok("results do not reveal the answer key", !("correctAnswer" in myResults.parts[0].questions[0]));
+
 // The class wall can be closed and reopened by the teacher.
 const openWall = (await api(s,"GET","/student/class")).json;
 ok("class wall starts open", openWall.closed===false);

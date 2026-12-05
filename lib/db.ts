@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS sessions(
   join_code TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','archived')),
   class_wall_open INTEGER NOT NULL DEFAULT 1,
+  results_visible INTEGER NOT NULL DEFAULT 0,
   source_template_id INTEGER,
   source_version INTEGER,
   pedagogy_notes TEXT NOT NULL DEFAULT '',
@@ -122,6 +123,18 @@ CREATE TABLE IF NOT EXISTS question_chat(
   excerpt TEXT NOT NULL DEFAULT '',
   PRIMARY KEY(session_id, part, question_key)
 );
+CREATE TABLE IF NOT EXISTS question_activity(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  part INTEGER NOT NULL,
+  question_key TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  chars INTEGER NOT NULL DEFAULT 0,
+  detail TEXT NOT NULL DEFAULT '',
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_question_activity ON question_activity(student_id, part, question_key);
 CREATE TABLE IF NOT EXISTS question_submissions(
   student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
   part INTEGER NOT NULL,
@@ -455,6 +468,7 @@ function migrate(db: DB) {
   // Q&A wall: teachers can close it to new questions. Open by default.
   if (!sessionCols.has("qa_open")) db.exec("ALTER TABLE sessions ADD COLUMN qa_open INTEGER NOT NULL DEFAULT 1");
   if (!sessionCols.has("class_wall_open")) db.exec("ALTER TABLE sessions ADD COLUMN class_wall_open INTEGER NOT NULL DEFAULT 1");
+  if (!sessionCols.has("results_visible")) db.exec("ALTER TABLE sessions ADD COLUMN results_visible INTEGER NOT NULL DEFAULT 0");
   // Optional email a student chooses to give so the teacher can send them their files later.
   if (!cols.has("email")) db.exec("ALTER TABLE students ADD COLUMN email TEXT NOT NULL DEFAULT ''");
   // Which groups a comparison or discussion draft covered (null = all groups).

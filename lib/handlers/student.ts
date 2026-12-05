@@ -24,7 +24,7 @@ route("GET", "/student/state", (ctx) => {
   const gid = num(sc.group.id);
   const entryTags = entryTagsFor(sid);
   const student = { id: num(sc.student.id), name: sc.student.name, class: sc.student.class, classNo: sc.student.class_no, email: String(sc.student.email ?? "") };
-  const session = { title: sc.session.title, archived: sc.session.status !== "active" };
+  const session = { title: sc.session.title, archived: sc.session.status !== "active", resultsVisible: !!num(sc.session.results_visible ?? 0) };
   if (num(sc.student.unassigned)) return { student, session, unassigned: true, group: { id: 0, name: "No group", members: [] }, parts: [], entryTags, serverTime: now() };
   const parts = [1, 2, 3]
     .map((part) => {

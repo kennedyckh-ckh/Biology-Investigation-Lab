@@ -115,6 +115,20 @@ function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: 
   const answer = key ? qa.answers[key] : undefined;
   const choices = choicesOf(q);
   const [short, setShort] = useState(typeof answer?.value === "string" ? answer.value : "");
+  const typedChars = useRef(0);
+  const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const logActivity = (events: { kind: "paste" | "typing"; chars?: number; text?: string }[]) => {
+    if (!key) return;
+    void api("POST", `/student/parts/${qa.part}/question-activity`, { key, events }).catch(() => {});
+  };
+  const flushTyping = () => {
+    if (typedChars.current > 0) {
+      const chars = typedChars.current;
+      typedChars.current = 0;
+      logActivity([{ kind: "typing", chars }]);
+    }
+  };
+  useEffect(() => () => { if (typingTimer.current) clearTimeout(typingTimer.current); }, []);
   useEffect(() => { setShort(typeof answer?.value === "string" ? answer.value : ""); }, [answer?.value]);
   if (!key || !isAnswerable(q.type)) return <QuestionChoices q={q} />;
   const readOnly = qa.readOnly;
@@ -132,7 +146,24 @@ function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: 
     return <div className="mt-2 space-y-1.5">
       <textarea className={`input text-sm ${q.type === "long" ? "min-h-40" : "min-h-20"}`} value={short} maxLength={q.type === "long" ? 5000 : 1500} disabled={readOnly}
         placeholder={q.type === "long" ? "Write your extended response here" : "Write your answer here"} aria-label={`Answer: ${q.text}`}
-        onChange={(e) => setShort(e.target.value)} />
+        onChange={(e) => {
+          const next = e.target.value;
+          const delta = next.length - short.length;
+          setShort(next);
+          if (delta > 0 && !readOnly) {
+            typedChars.current += delta;
+            if (!typingTimer.current) typingTimer.current = setTimeout(() => { typingTimer.current = null; flushTyping(); }, 1500);
+          }
+        }}
+        onBlur={() => flushTyping()}
+        onPaste={(e) => {
+          const text = e.clipboardData.getData("text");
+          if (text.trim()) { flushTyping(); logActivity([{ kind: "paste", chars: text.length, text }]); }
+        }}
+        onDrop={(e) => {
+          const text = e.dataTransfer.getData("text");
+          if (text.trim()) { flushTyping(); logActivity([{ kind: "paste", chars: text.length, text }]); }
+        }} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-secondary btn-sm" disabled={readOnly || short.trim() === (typeof answer?.value === "string" ? answer.value : "")}
           onClick={() => save(short.trim())}>Save answer</button>

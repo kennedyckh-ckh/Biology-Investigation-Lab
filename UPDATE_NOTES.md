@@ -68,17 +68,23 @@ These changes are in the files in this folder. Nothing has been pushed to GitHub
 - A student-started timer must still be started before submitting; that gate is unchanged.
 - The timer banner, start card and teacher timer panel say this explicitly.
 
-## 12. Class wall on/off
+## 12. Answers page, tracking and student results
+- New teacher tab **Answers** lists every student’s guiding-question answers across all parts, with type, mark, submitted status, photos, and a summary (answers, students, correct, flagged).
+- **Tracking:** short and extended answers record pasted text (with the pasted excerpt) and typed characters, a pasted/large-answer flag, and counts. Flags are a prompt for a conversation, not proof of AI use.
+- **Download:** **Download (Excel)** exports a workbook with all answers (names, group, part, question, answer, mark, flags, counts) plus a sheet of pasted text.
+- **My results page for students:** teacher switch **Show results page to students**. Students then get a **My results** tab with their own answers, photos and auto-marked score per part. Correct answer keys are not revealed.
+
+## 13. Class wall on/off
 - The teacher’s **Sharing** tab has a **Close class wall / Open class wall** button.
 - When closed, students see a “Class wall is closed” message instead of shared responses, critiques and class discussion. Teacher sharing and the projector keep working.
 
-## 13. Set up from a Word file
+## 14. Set up from a Word file
 - **Setup → Set up from a Word file** (teachers and Teacher Educators in a template) accepts the `.docx` from **Export → Instructions & questions (Word)** and rebuilds Parts 1–3: part names, overview text, links, task blocks, task text, guiding questions, formats, choices, answer keys and the “photo allowed” setting.
 - It replaces instructions/tasks/questions only. Student work, groups, stage settings, hint bots and shared part files are kept. Diagrams/PDFs cannot travel in a Word file and must be re-attached.
 - New parser: `lib/docx-import.ts` (ZIP + WordprocessingML, no extra package). Endpoint: `POST /api/teacher/sessions/:id/import-instructions`.
 - A confirmation explains the overwrite before importing, and the result reports how many tasks and questions were created.
 
-## 14. New defaults for a new session
+## 15. New defaults for a new session
 - Default groups are **Group 1** and **Group 2** (not Group A / B).
 - **Part 1 entry tags:** Overall design, Independent variable(s), Dependent variable(s), Control variables(s), Control, Measurement(s), Accuracy, Reliability.
 - **Part 1 design hints:** the eight definitions supplied (including “Paste a photo of your design” for Overall design).
@@ -88,21 +94,21 @@ These changes are in the files in this folder. Nothing has been pushed to GitHub
 - **Part 3 critique prompts:** Ask a clarifying question; Improve the accuracy of the data; Improve the reliability of the data. (The last list in the request was labelled Part 1 but followed the Part 3 tags; it is applied to Part 3. Part 2 keeps the original prompts.)
 - Setup has **Restore Part N default tags**, **Load Part N default hints** and **Restore Part N default prompts** for existing sessions.
 
-## 15. Cover page redesign and clipping fix
+## 16. Cover page redesign and clipping fix
 - Same information and the same sign-in / join forms, restyled in `app/page.tsx` and `app/globals.css`: deeper navy → indigo → teal gradient, soft animated aurora, fine grid, glass feature cards, gradient headline, premium access card and continue cards. Motion respects `prefers-reduced-motion`.
 - The headline now uses a fluid size (`clamp`) and looser line height, and the gradient word has padding, so “Scientific Investigations” is not clipped on narrow screens or at the gradient edge.
 - Only the **Faculty of Education, The University of Hong Kong** logo appears on the cover, in the **bottom-right corner of the white footer** (40px tall, 48px on wider screens), with no chip. The Innovations in Biology logo was removed from the cover footer; the masthead's top-left stays blank and only the “Biology inquiry workspace” label remains at the top-right. Asset: `public/hku-faculty-of-education.png`.
 - The masthead tagline is now **Biology inquiry workspace** (replacing “Collaborative science inquiry platform”), shown with the stage icon; the duplicate badge was removed from the hero.
 
-## 16. One AI-use wall, after the Class board
+## 17. One AI-use wall, after the Class board
 - “Using AI responsibly” and the AI-use declaration now share one **AI use** tab, placed after **Class board**. It appears when the teacher has shown either section; both stay on the same page.
 
-## 17. Teacher download: instructions and guiding questions (Word)
+## 18. Teacher download: instructions and guiding questions (Word)
 - **Export → Instructions & questions (Word)** produces a `.docx` with every part (custom names), overview text, links, shared file names, every task, and every guiding question — with formats, choices and correct answers marked “✓ answer”.
 - Route: `GET /api/teacher/sessions/:id/export-instructions.docx`.
 
 ## Database
-Additive migrations only (existing `data/app.db` keeps working): `session_parts.title`, `session_parts.entry_mode`, `session_parts.entries_enabled`, `session_parts.stage_settings_enabled`, `session_questions.qtype/options_json/qid/correct_json/allow_photo`, `sessions.class_wall_open`, `student_timers.unlocked_at`, `part_chat.bot_name`, and the new `part_chat`, `question_chat`, `question_responses` and `question_submissions` tables.
+Additive migrations only (existing `data/app.db` keeps working): `session_parts.title`, `session_parts.entry_mode`, `session_parts.entries_enabled`, `session_parts.stage_settings_enabled`, `session_questions.qtype/options_json/qid/correct_json/allow_photo`, `sessions.class_wall_open`, `sessions.results_visible`, `student_timers.unlocked_at`, `part_chat.bot_name`, and the new `part_chat`, `question_chat`, `question_responses`, `question_submissions` and `question_activity` tables.
 
 ## Run and test
 ```bash

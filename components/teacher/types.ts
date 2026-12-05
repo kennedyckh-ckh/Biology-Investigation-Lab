@@ -29,6 +29,7 @@ export interface SessionDetail {
   status: "active" | "archived";
   anonymiseSharing: boolean;
   classWallOpen: boolean;
+  resultsVisible: boolean;
   critiquePrompts: { key: string; label: string; enabled: boolean }[];
   entryTags: string[];
   designTagHints: DesignTagHint[];
