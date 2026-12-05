@@ -104,7 +104,7 @@ async function main() {
   eq("overview copied", S.parts[0].instructions, "[b]Safety[/b] first");
   eq("part link copied", S.parts[0].webLink, "https://example.org/part");
   eq("tasks copied in order", S.parts[0].instructionBlocks.map((b) => b.title).join(","), "Plan,Predict");
-  eq("task guiding questions copied", S.parts[0].instructionBlocks[0].questions[0], "What will you change?");
+  eq("task guiding questions copied", S.parts[0].instructionBlocks[0].questions[0].text, "What will you change?");
   eq("task link copied", S.parts[0].instructionBlocks[0].webLink, "https://example.org/t1");
   check("task diagram and PDF copied", !!S.parts[0].instructionBlocks[0].attachment && !!S.parts[0].instructionBlocks[1].pdf);
   check("part diagram and file copied", !!S.parts[0].diagram && !!S.parts[0].attachment);

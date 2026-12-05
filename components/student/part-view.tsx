@@ -61,10 +61,10 @@ function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: 
   const save = (value: unknown) => qa.onAnswer(key, value);
   const hint = qa.hintKeys.includes(key) && <HintChat compact path={`/student/parts/${qa.part}/questions/${encodeURIComponent(key)}/hint`} title={`Ask ${qa.botName} about this question`} />;
 
-  if (q.type === "short") {
+  if (q.type === "short" || q.type === "long") {
     return <div className="mt-2 space-y-1.5">
-      <textarea className="input min-h-20 text-sm" value={short} maxLength={1500} disabled={readOnly}
-        placeholder="Write your answer here" aria-label={`Answer: ${q.text}`}
+      <textarea className={`input text-sm ${q.type === "long" ? "min-h-40" : "min-h-20"}`} value={short} maxLength={q.type === "long" ? 5000 : 1500} disabled={readOnly}
+        placeholder={q.type === "long" ? "Write your extended response here" : "Write your answer here"} aria-label={`Answer: ${q.text}`}
         onChange={(e) => setShort(e.target.value)} />
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="btn-secondary btn-sm" disabled={readOnly || short.trim() === (typeof answer?.value === "string" ? answer.value : "")}
@@ -276,7 +276,8 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   const sub = data?.submission ?? info.submission ?? { status: "draft", revision: 0, submittedAt: null };
   const individual = data?.individualSubmission ?? info.individualSubmission;
   const individualOnly = info.entryMode === "individual";
-  const groupSubmitted = !individualOnly && sub.status === "submitted";
+  const entriesOn = info.entriesEnabled !== false;
+  const groupSubmitted = entriesOn && !individualOnly && sub.status === "submitted";
   const ownSubmitted = individual?.status === "submitted";
   const readOnly = groupSubmitted || ownSubmitted || timeUp;
   const canDownload = !!data?.entries.some((e) => e.mine);
@@ -433,6 +434,34 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   ].filter((q) => (q.correct?.length ?? 0) > 0 && !!q.key);
   const marked = allQuestions.map((q) => answers[q.key!]).filter(Boolean);
   const correctCount = marked.filter((a) => a.correct === true).length;
+
+  if (!entriesOn) return (
+    <div className="space-y-5">
+      <StudentPartInstructions info={info} qa={qa} />
+      {allQuestions.length > 0 && marked.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white p-3 text-sm" role="status">
+          <span className="font-semibold text-blue-950">Auto-marked answers: {correctCount} of {allQuestions.length} correct</span>
+          <span className="text-xs text-slate-600">Answers save as you change them.</span>
+        </div>
+      )}
+      {timer && (notStarted
+        ? <StartTimerCard minutes={Math.round((timer.durationMs ?? 0) / 60000)} enforce={timer.enforce} busy={startBusy} onStart={() => setConfirmStart(true)} />
+        : <TimerBanner timer={timer} now={clock} />)}
+      {confirmStart && timer && (
+        <Modal title={`Start your ${Math.round((timer.durationMs ?? 0) / 60000)}-minute timer?`} onClose={() => { if (!startBusy) setConfirmStart(false); }}>
+          <p className="text-sm text-slate-700">The countdown can’t be paused once it starts, even if you leave this page.{timer.enforce ? " When it reaches zero, editing and answering close for this part." : ""}</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button className="btn-ghost" disabled={startBusy} onClick={() => setConfirmStart(false)}>Not yet</button>
+            <button className="btn-primary" disabled={startBusy} onClick={startTimer}>{startBusy ? "Starting…" : "Start my timer"}</button>
+          </div>
+        </Modal>
+      )}
+      {info.hintChat && <HintChat path={`/student/parts/${info.part}/hint`} title={`Stuck? Ask ${info.hintChatName || "for a hint"}`} />}
+      <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950" role="status">
+        <b>This part only asks you to answer the guiding questions.</b> There are no entries to write or submit.
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-5">

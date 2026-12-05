@@ -11,7 +11,7 @@ import {
   onlineEditors,
 } from "../authz";
 import { entriesWhere, validateTag, validateTable, saveImage, deleteImageFile, readImage } from "../entries";
-import { entryTagsFor, studentPart } from "../sessions";
+import { entryTagsFor, entriesEnabledFor, studentPart } from "../sessions";
 import { classBoardFor, critiquePromptsOf, reactionsFor } from "../sharing";
 import { attachmentRow, downloadExtraFile, downloadInstructionFile, extraRow } from "../instruction-files";
 import { LIMITS, ONLINE_WINDOW_MS, partTitle } from "../constants";
@@ -95,15 +95,16 @@ route("GET", "/student/entries", (ctx) => {
   const part = partNo(ctx.query.get("part"));
   assertStudentCanRead(sc, part);
   const mode = entryModeOf(num(sc.session.id), part);
+  const entriesOn = entriesEnabledFor(num(sc.session.id), part);
   // In individual mode each student sees only their own entries; group entries are not collected at all.
-  const entries = entriesWhere(
+  const entries = !entriesOn ? [] : entriesWhere(
     mode === "individual" ? "e.student_id=? AND e.part=?" : "e.group_id=? AND e.part=?",
     mode === "individual" ? num(sc.student.id) : num(sc.group.id),
     part
   ).map((e) => ({ ...e, mine: e.studentId === num(sc.student.id) }));
   const editing = mode === "individual" ? [] : onlineEditors(num(sc.group.id), part, num(sc.student.id)).map((r) => ({ studentId: num(r.student_id), name: r.name, entryId: num(r.editing_entry_id) }));
   return {
-    entries, editing, entryMode: mode,
+    entries, editing, entryMode: mode, entriesEnabled: entriesOn,
     answers: answersFor(num(sc.student.id), part),
     submission: submissionInfo(num(sc.group.id), part),
     individualSubmission: individualSubmissionInfo(num(sc.student.id), part),
@@ -121,6 +122,7 @@ route("POST", "/student/entries", (ctx) => {
   const sc = requireStudent(ctx);
   const b = ctx.body || {};
   const part = partNo(b.part);
+  if (!entriesEnabledFor(num(sc.session.id), part)) throw forbidden("This part only asks you to answer the guiding questions.", "entries_disabled");
   assertStudentCanEditOwnWork(sc, part);
   const tag = validateTag(b.tag, entryTagsFor(num(sc.session.id), part));
   const body = bodyText(b.body);
@@ -155,6 +157,7 @@ function ownEntry(ctx: Ctx, sc: ReturnType<typeof requireStudent>) {
 route("PATCH", "/student/entries/:id", (ctx) => {
   const sc = requireStudent(ctx);
   const e = ownEntry(ctx, sc);
+  if (!entriesEnabledFor(num(sc.session.id), num(e.part))) throw forbidden("This part only asks you to answer the guiding questions.", "entries_disabled");
   assertStudentCanEditOwnWork(sc, num(e.part));
   const b = ctx.body || {};
   const sets: string[] = [];
@@ -198,6 +201,7 @@ route("PATCH", "/student/entries/:id", (ctx) => {
 route("DELETE", "/student/entries/:id", (ctx) => {
   const sc = requireStudent(ctx);
   const e = ownEntry(ctx, sc);
+  if (!entriesEnabledFor(num(sc.session.id), num(e.part))) throw forbidden("This part only asks you to answer the guiding questions.", "entries_disabled");
   assertStudentCanEditOwnWork(sc, num(e.part));
   // Soft delete: submitted snapshots and AI citations stay valid.
   run("UPDATE entries SET deleted_at=?, updated_at=? WHERE id=?", now(), now(), num(e.id));
@@ -227,6 +231,7 @@ route("GET", "/student/submit-check", (ctx) => {
   const sc = requireStudent(ctx);
   const part = partNo(ctx.query.get("part"));
   assertStudentCanRead(sc, part);
+  if (!entriesEnabledFor(num(sc.session.id), part)) throw forbidden("This part only asks you to answer the guiding questions.", "entries_disabled");
   const entries = entriesWhere("e.group_id=? AND e.part=?", num(sc.group.id), part);
   const members = all("SELECT id,name,class,class_no FROM students WHERE group_id=? AND unassigned=0 AND placeholder=0 ORDER BY name", num(sc.group.id)).map((m) => ({
     id: num(m.id),
@@ -245,6 +250,8 @@ route("POST", "/student/submit", (ctx) => {
   const part = partNo(b.part);
   if (b.confirm !== true) throw bad("Please confirm the submission", "confirm_required");
   assertStudentCanEdit(sc, part);
+  if (!entriesEnabledFor(num(sc.session.id), part))
+    throw forbidden("This part only asks you to answer the guiding questions; there are no entries to submit.", "entries_disabled");
   if (entryModeOf(num(sc.session.id), part) === "individual")
     throw bad("This part collects individual entries. Use “Submit my work” instead; group submission is turned off for this part.", "individual_mode");
   const gid = num(sc.group.id);
@@ -273,6 +280,7 @@ route("POST", "/student/submit-individual", (ctx) => {
   const part = partNo(ctx.body?.part);
   if (ctx.body?.confirm !== true) throw bad("Please confirm your individual submission.", "confirm_required");
   assertStudentCanRead(sc, part);
+  if (!entriesEnabledFor(num(sc.session.id), part)) throw forbidden("This part only asks you to answer the guiding questions; there is nothing to submit.", "entries_disabled");
   assertTimeLeft(num(sc.session.id), part, 0, num(sc.student.id));
   const studentId = num(sc.student.id);
   return tx(() => {

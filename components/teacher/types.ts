@@ -6,6 +6,8 @@ export interface PartCfg {
   /** The teacher's custom part name, or the built-in title when it has not been renamed. */
   title: string;
   entryMode: "group" | "individual";
+  entriesEnabled: boolean;
+  stageSettingsEnabled: boolean;
   chat: { enabled: boolean; name: string; size: number; botName: string };
   questionChats: { key: string; enabled: boolean; name: string; size: number }[];
   instructions: string;
@@ -60,7 +62,7 @@ export interface StatusResp {
   designHintCount: number;
   hints: { part: number; visible: boolean; count: number }[];
   unassignedCount: number;
-  parts: { part: number; title: string; visibility: "hidden" | "visible" | "open"; entryMode?: "group" | "individual" }[];
+  parts: { part: number; title: string; visibility: "hidden" | "visible" | "open"; entryMode?: "group" | "individual"; entriesEnabled?: boolean; stageSettingsEnabled?: boolean }[];
   groups: {
     id: number;
     name: string;

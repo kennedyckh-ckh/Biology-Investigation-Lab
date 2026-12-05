@@ -659,8 +659,10 @@ function analyse(entries: AiEntry[], part: number): Analysis {
 
   const designed =
     has("Independent variable") ||
+    has("Independent variable(s)") ||
     has("Hypothesis") ||
-    has("Aim");
+    has("Aim") ||
+    has("Overall design");
 
   return {
     tagCounts,
@@ -669,12 +671,13 @@ function analyse(entries: AiEntry[], part: number): Analysis {
       part === 1 &&
       designed &&
       !has("Control variable") &&
+      !has("Control variables(s)") &&
       !has("Control"),
     hypNoEvidence:
       part >= 2 &&
       !has("Evidence") &&
       !has("Observation")
-        ? tagCounts.get("Hypothesis") || []
+        ? [...(tagCounts.get("Hypothesis") || []), ...(tagCounts.get("Overall design") || [])]
         : [],
     evidenceNoReasoning:
       part === 3 &&
@@ -887,7 +890,7 @@ function crossFindings(req: AiRequest): CrossFindings {
       group,
       entry: groups
         .get(group)!
-        .find((entry) => entry.tag === "Hypothesis"),
+        .find((entry) => entry.tag === "Hypothesis" || entry.tag === "Overall design"),
     }))
     .filter(
       (
@@ -923,6 +926,27 @@ function crossFindings(req: AiRequest): CrossFindings {
     }
   }
 
+  // For results stages, point out groups that report different numbers in comparable entries.
+  if (req.part >= 2) {
+    const numeric = req.entries.filter((e) => /\d/.test(e.text));
+    for (let i = 0; i < numeric.length && divergentClaims.length < 20; i++) {
+      for (let j = i + 1; j < numeric.length && divergentClaims.length < 20; j++) {
+        const a = numeric[i];
+        const b = numeric[j];
+        if (a.group === b.group) continue;
+        const numA = (a.text.match(/\d+(?:\.\d+)?/g) || []).join(",");
+        const numB = (b.text.match(/\d+(?:\.\d+)?/g) || []).join(",");
+        if (!numA || !numB || numA === numB) continue;
+        divergentClaims.push({
+          text:
+            `${a.group} reports “${snip(a.text, 90)}” while ${b.group} reports ` +
+            `“${snip(b.text, 90)}”. Check whether the measurements, units and conditions are comparable.`,
+          cites: [a.id, b.id],
+        });
+      }
+    }
+  }
+
   const uncontrolled: AiItem[] = [];
   const gaps: AiItem[] = [];
   const assumptions: AiItem[] = [];
@@ -935,7 +959,7 @@ function crossFindings(req: AiRequest): CrossFindings {
     if (analysis.noControl) {
       uncontrolled.push({
         text:
-          `${name} has no entry tagged Control variable or Control. ` +
+          `${name} has no entry tagged Control variables(s), Control variable or Control. ` +
           "Check whether controlled conditions are described under another tag.",
         cites: ids(entries.slice(0, 2)),
       });

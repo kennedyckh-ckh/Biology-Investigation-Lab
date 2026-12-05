@@ -98,6 +98,8 @@ CREATE TABLE IF NOT EXISTS session_parts(
   visibility TEXT NOT NULL DEFAULT 'visible' CHECK(visibility IN ('hidden','visible','open')),
   title TEXT NOT NULL DEFAULT '',
   entry_mode TEXT NOT NULL DEFAULT 'group' CHECK(entry_mode IN ('group','individual')),
+  stage_settings_enabled INTEGER NOT NULL DEFAULT 1,
+  entries_enabled INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY(session_id, part)
 );
 CREATE TABLE IF NOT EXISTS session_questions(
@@ -455,6 +457,8 @@ function migrate(db: DB) {
   const partCols = new Set(db.prepare("PRAGMA table_info(session_parts)").all().map((c) => String(c.name)));
   if (!partCols.has("title")) db.exec("ALTER TABLE session_parts ADD COLUMN title TEXT NOT NULL DEFAULT ''");
   if (!partCols.has("entry_mode")) db.exec("ALTER TABLE session_parts ADD COLUMN entry_mode TEXT NOT NULL DEFAULT 'group'");
+  if (!partCols.has("stage_settings_enabled")) db.exec("ALTER TABLE session_parts ADD COLUMN stage_settings_enabled INTEGER NOT NULL DEFAULT 1");
+  if (!partCols.has("entries_enabled")) db.exec("ALTER TABLE session_parts ADD COLUMN entries_enabled INTEGER NOT NULL DEFAULT 1");
   // Guiding questions can be open, multiple choice or True/False.
   const qCols = new Set(db.prepare("PRAGMA table_info(session_questions)").all().map((c) => String(c.name)));
   if (!qCols.has("qtype")) db.exec("ALTER TABLE session_questions ADD COLUMN qtype TEXT NOT NULL DEFAULT 'text'");

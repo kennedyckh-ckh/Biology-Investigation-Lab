@@ -36,6 +36,9 @@ export interface PartInfo {
   entryTags?: string[];
   /** "individual": each student writes and sees only their own entries in this part. */
   entryMode?: "group" | "individual";
+  /** False when the teacher wants this part to collect only answers to the guiding questions. */
+  entriesEnabled?: boolean;
+  stageSettingsEnabled?: boolean;
   /** True when the teacher has turned on the PDF-based hint helper for this part. */
   hintChat?: boolean;
   submission?: Submission;

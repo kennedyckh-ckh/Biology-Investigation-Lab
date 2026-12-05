@@ -16,6 +16,10 @@ export function reactionsFor(shareId: number, viewer?: number) {
 
 export function critiquePromptsOf(session: Row, part?: number): CritiquePrompt[] {
   const stage = part === undefined ? undefined : get("SELECT prompts_json FROM stage_settings WHERE session_id=? AND part=?", num(session.id), part);
+  if (part !== undefined) {
+    const enabled = get("SELECT stage_settings_enabled FROM session_parts WHERE session_id=? AND part=?", num(session.id), part);
+    if (enabled && enabled.stage_settings_enabled != null && !num(enabled.stage_settings_enabled)) return [];
+  }
   try {
     return JSON.parse(String(stage?.prompts_json ?? session.critique_prompts_json));
   } catch {

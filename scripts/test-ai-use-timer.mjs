@@ -44,7 +44,7 @@ async function main() {
   const join = (who, name, no) => api(who, "POST", "/student/join", { code: S.joinCode, name, class: "8Y", classNo: no, groupId: g });
   const a = actor("a"), b = actor("b");
   eq("students join", [(await join(a, "Ada Lam", "1")).status, (await join(b, "Bo Ho", "2")).status].join(","), "200,200");
-  const add = (who, body) => api(who, "POST", "/student/entries", { part: 1, tag: "Hypothesis", body });
+  const add = (who, body) => api(who, "POST", "/student/entries", { part: 1, tag: "Overall design", body });
 
   section("Student-started timer");
   const timer = `${base}/parts/1/timer`;

@@ -24,19 +24,19 @@ const asg = (await api(t, "GET", "/teacher/assigned-templates")).templates[0];
 const sid = (await api(t, "POST", "/teacher/sessions", { title: "Demo: Year 8 Absorbency", assignmentId: asg.assignmentId })).id;
 const S = await api(t, "GET", `/teacher/sessions/${sid}`);
 const [gA, gB] = S.groups.map((g) => g.id);
-await api(t, "PATCH", `/teacher/sessions/${sid}/groups/${gA}`, { name: "Group A", pin: "", seatCap: 4 });
+await api(t, "PATCH", `/teacher/sessions/${sid}/groups/${gA}`, { name: "Group 1", pin: "", seatCap: 4 });
 
 const join = async (name, no, g) => { const a = actor(); await api(a, "POST", "/student/join", { code: S.joinCode, name, class: "8A", classNo: no, groupId: g }); return a; };
 const amy = await join("Amy Chan", "3", gA), ben = await join("Ben Lau", "11", gA), cat = await join("Cat Wong", "7", gB), dan = await join("Dan Ho", "15", gB);
 const add = (who, part, tag, body, extra = {}) => api(who, "POST", "/student/entries", { part, tag, body, ...extra });
 
-await add(amy, 1, "Aim", "To find out which brand of paper towel absorbs the most water.");
-await add(amy, 1, "Hypothesis", "Brand B will absorb the most because it is thicker.");
-await add(ben, 1, "Independent variable", "The brand of paper towel (A, B, C).");
-await add(ben, 1, "Dependent variable", "Volume of water absorbed, measured in ml.");
-await add(cat, 1, "Hypothesis", "Thinner towels will hold more water because water fits between the fibres.");
-await add(cat, 1, "Control variable", "Same size of towel (10 cm x 10 cm) and same soaking time (30 s).");
-await add(dan, 1, "Independent variable", "Thickness of the towel.");
+await add(amy, 1, "Overall design", "To find out which brand of paper towel absorbs the most water.");
+await add(amy, 1, "Overall design", "Brand B will absorb the most because it is thicker.");
+await add(ben, 1, "Independent variable(s)", "The brand of paper towel (A, B, C).");
+await add(ben, 1, "Dependent variable(s)", "Volume of water absorbed, measured in ml.");
+await add(cat, 1, "Overall design", "Thinner towels will hold more water because water fits between the fibres.");
+await add(cat, 1, "Control variables(s)", "Same size of towel (10 cm x 10 cm) and same soaking time (30 s).");
+await add(dan, 1, "Independent variable(s)", "Thickness of the towel.");
 for (const [who, g] of [[amy, gA], [cat, gB]]) await api(who, "POST", "/student/submit", { part: 1, confirm: true });
 
 await api(t, "POST", `/teacher/sessions/${sid}/parts/2/visibility`, { visibility: "open" });

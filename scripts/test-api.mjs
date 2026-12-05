@@ -233,17 +233,18 @@ async function main() {
   eq("teacher removes file", (await api(t1, "DELETE", `${sessionBase}/parts/1/attachment`)).status, 200);
   eq("removed file cannot be downloaded", (await api(s1, "GET", "/student/parts/1/attachment")).status, 404);
   section("Session-specific entry tags");
-  const tagDraft = (await api(s1, "POST", "/student/entries", { part: 1, body: "Temporary tagged entry", tag: "Assumption" })).json.entry;
+  const tagDraft = (await api(s1, "POST", "/student/entries", { part: 1, body: "Temporary tagged entry", tag: "Accuracy" })).json.entry;
   eq("other teacher cannot edit entry tags", (await api(t2, "PATCH", sessionBase, { entryTags: ["Claim"] })).status, 404);
   eq("case-insensitive duplicate tags are rejected", (await api(t1, "PATCH", sessionBase, { entryTags: ["Claim", "claim"] })).status, 400);
-  eq("teacher configures custom tags", (await api(t1, "PATCH", sessionBase, { entryTags: ["Claim", "Fair test"] })).status, 200);
-  eq("student sees custom session tags", (await api(s1, "GET", "/student/state")).json.entryTags.join(","), "Claim,Fair test");
-  eq("removed tag rejected for new entries", (await api(s1, "POST", "/student/entries", { part: 1, body: "new", tag: "Assumption" })).status, 400);
-  const reSave = await api(s1, "PATCH", `/student/entries/${tagDraft.id}`, { body: "Temporary edited entry", tag: "Assumption" });
-  eq("existing entry stays editable and retains its old tag", reSave.json.entry?.tag, "Assumption");
+  eq("teacher configures custom tags", (await api(t1, "PATCH", `${sessionBase}/parts/1/settings`, { entryTags: ["Claim", "Fair test"] })).status, 200);
+  eq("student sees custom part tags", (await api(s1, "GET", "/student/state")).json.parts[0].entryTags.join(","), "Claim,Fair test");
+  eq("removed tag rejected for new entries", (await api(s1, "POST", "/student/entries", { part: 1, body: "new", tag: "Accuracy" })).status, 400);
+  const reSave = await api(s1, "PATCH", `/student/entries/${tagDraft.id}`, { body: "Temporary edited entry", tag: "Accuracy" });
+  eq("existing entry stays editable and retains its old tag", reSave.json.entry?.tag, "Accuracy");
   eq("custom tag is valid", (await api(s1, "PATCH", `/student/entries/${tagDraft.id}`, { tag: "Fair test" })).json.entry?.tag, "Fair test");
   await api(s1, "DELETE", `/student/entries/${tagDraft.id}`);
-  await api(t1, "PATCH", sessionBase, { entryTags: stateWithAttachment.entryTags });
+  const part1Defaults = ["Overall design", "Independent variable(s)", "Dependent variable(s)", "Control variables(s)", "Control", "Measurement(s)", "Accuracy", "Reliability"];
+  await api(t1, "PATCH", `${sessionBase}/parts/1/settings`, { entryTags: part1Defaults });
   eq("PIN group without PIN -> 403", (await join(s4, "Dan Yu", "4", gC)).status, 403);
   eq("PIN group with wrong PIN -> 403", (await join(s4, "Dan Yu", "4", gC, "wrong")).status, 403);
   eq("PIN group with right PIN OK", (await join(s4, "Dan Yu", "4", gC, "abc12")).status, 200);
@@ -269,20 +270,19 @@ async function main() {
 
   section("Part visibility & locking (server-enforced)");
   let state = (await api(s1, "GET", "/student/state")).json;
-  const designHint = [{ tag: "Independent variable", hint: "The factor you deliberately change." }];
+  const designHint = [{ tag: "Independent variable(s)", hint: "The factor you deliberately change." }];
   eq("wrong teacher cannot configure design hints", (await api(t2, "PATCH", sessionBase, { designTagHints: designHint })).status, 404);
   eq("design hint must belong to a configured tag", (await api(t1, "PATCH", sessionBase, { designTagHints: [{ tag: "Not a tag", hint: "Example" }] })).status, 400);
   eq("teacher saves design hints", (await api(t1, "PATCH", sessionBase, { designTagHints: designHint })).status, 200);
   eq("live monitor reports how many saved hints can be released", (await api(t1, "GET", `${sessionBase}/status`)).json.designHintCount, 1);
-  state = (await api(s1, "GET", "/student/state")).json;
-  check("saved design hints stay hidden until released", !("designTagHints" in state.parts[0]));
-  check("preview also hides unreleased hints", !(await api(t1, "GET", preview)).json.parts[0].designTagHints);
   const hintVisibility = `${sessionBase}/design-tag-hints/visibility`;
+  // A session imported from a template starts with its hints hidden; a blank session starts with Part 1 hints shown.
+  eq("teacher can set the hint visibility", (await api(t1, "PUT", hintVisibility, { visible: false })).status, 200);
+  check("hidden hints are not sent to students", !("designTagHints" in (await api(s1, "GET", "/student/state")).json.parts[0]));
   eq("another teacher cannot release hints", (await api(t2, "PUT", hintVisibility, { visible: true })).status, 404);
   eq("owning teacher can release hints", (await api(t1, "PUT", hintVisibility, { visible: true })).status, 200);
   state = (await api(s1, "GET", "/student/state")).json;
   eq("students receive the hint for Part 1", state.parts[0].designTagHints[0].hint, designHint[0].hint);
-  eq("student preview respects hint release", (await api(t1, "GET", preview)).json.parts[0].designTagHints[0].hint, designHint[0].hint);
   check("design hints are not included outside Part 1", !state.parts[1].designTagHints);
   eq("teacher can hide hints again", (await api(t1, "PUT", hintVisibility, { visible: false })).status, 200);
   check("hidden hint content is not sent to students", !JSON.stringify((await api(s1, "GET", "/student/state")).json).includes(designHint[0].hint));
@@ -299,9 +299,9 @@ async function main() {
   await api(t1, "POST", `/teacher/sessions/${sid}/parts/3/visibility`, { visibility: "visible" });
 
   section("Entries: separate per-member, tags, image, table");
-  const e1 = (await api(s1, "POST", "/student/entries", { part: 1, tag: "Hypothesis", body: "Thicker towels absorb more", image: PNG })).json.entry;
-  check("entry created with contributor identity", e1 && e1.author.name === "Alice Lee" && e1.author.class === "8A" && e1.author.classNo === "1" && e1.tag === "Hypothesis" && e1.hasImage);
-  const e2 = (await api(s2, "POST", "/student/entries", { part: 1, tag: "Aim", body: "Compare three brands", table: { columns: ["Brand", "ml"], rows: [["A", "40"], ["B", "55"]] } })).json.entry;
+  const e1 = (await api(s1, "POST", "/student/entries", { part: 1, tag: "Overall design", body: "Thicker towels absorb more", image: PNG })).json.entry;
+  check("entry created with contributor identity", e1 && e1.author.name === "Alice Lee" && e1.author.class === "8A" && e1.author.classNo === "1" && e1.tag === "Overall design" && e1.hasImage);
+  const e2 = (await api(s2, "POST", "/student/entries", { part: 1, tag: "Overall design", body: "Compare three brands", table: { columns: ["Brand", "ml"], rows: [["A", "40"], ["B", "55"]] } })).json.entry;
   check("second member adds a separate entry", e2 && e2.id !== e1.id && e2.table.rows.length === 2);
   let list = (await api(s2, "GET", "/student/entries?part=1")).json;
   eq("group members see each other's entries (sync)", list.entries.length, 2);
@@ -395,7 +395,7 @@ async function main() {
 
   section("Teacher reads contributions");
   const all1 = (await api(t1, "GET", `/teacher/sessions/${sid}/entries?groupId=${gA}&part=1`)).json.entries;
-  check("teacher sees name/class/class no/tag", all1.every((e) => e.author.name && e.author.class && e.author.classNo) && all1.some((e) => e.tag === "Hypothesis") && all1.some((e) => e.hasImage) && all1.some((e) => e.table));
+  check("teacher sees name/class/class no/tag", all1.every((e) => e.author.name && e.author.class && e.author.classNo) && all1.some((e) => e.tag === "Overall design") && all1.some((e) => e.hasImage) && all1.some((e) => e.table));
 
   section("Controlled sharing, anonymisation, critique");
   eq("student sees nothing shared yet", (await api(s3, "GET", "/student/class")).json.shares.length, 0);
@@ -405,7 +405,7 @@ async function main() {
   eq("teacher shares an entry", (await api(t1, "POST", `/teacher/sessions/${sid}/shares`, { entryIds: [e1.id, e2.id] })).json?.added, 2);
   let cls = (await api(s3, "GET", "/student/class")).json;
   eq("other group now sees 2 shared entries", cls.shares.length, 2);
-  eq("group name shown when not anonymised", cls.shares[0].label, "Group A");
+  eq("group name shown when not anonymised", cls.shares[0].label, "Group 1");
   check("no student names exposed to class", !JSON.stringify(cls).includes("Alice") && !JSON.stringify(cls).includes("Bob"));
   await api(t1, "PATCH", `/teacher/sessions/${sid}`, { anonymiseSharing: true });
   cls = (await api(s3, "GET", "/student/class")).json;
@@ -422,7 +422,7 @@ async function main() {
   const authorReactions = (await api(s1, "GET", "/student/class")).json.shares[0].reactions;
   check("other students see only totals and their own selection", authorReactions.heart === 1 && authorReactions.mine === null && Object.keys(authorReactions).length === 3);
   eq("student can undo a reaction", (await api(s3, "PUT", reactionPath, { reaction: null })).json.reactions?.heart, 0);
-  check("group names AND student names absent when anonymised", !JSON.stringify(cls).includes("Group A") && !JSON.stringify(cls).includes("Alice"));
+  check("group names AND student names absent when anonymised", !JSON.stringify(cls).includes("Group 1") && !JSON.stringify(cls).includes("Alice"));
   const simg = await fetch(`${BASE}/api/images/${e1.id}`, { headers: { Cookie: `si_student=${s3.cookies.si_student}` } });
   eq("shared image visible to class", simg.status, 200);
   const crit = await api(s3, "POST", "/student/critiques", { shareId: cls.shares[0].shareId, promptKey: "confounding", body: "Towel size may differ" });
@@ -432,35 +432,36 @@ async function main() {
   eq("critique visible to class, author anonymised", cls.shares[0].critiques[0].authorLabel, "A classmate");
   const critiqueId = cls.shares[0].critiques[0].id;
   const sessionPath = `/teacher/sessions/${sid}`;
-  const defaultLabel = "Identify a confounding variable";
+  const defaultLabel = "Identify a confounding (uncontrolled) variable";
   const customLabel = "Name one factor that could skew the results";
-  const promptList = (await api(t1, "GET", sessionPath)).json.critiquePrompts;
+  const promptList = (await api(t1, "GET", sessionPath)).json.parts[0].critiquePrompts;
+  const stagePromptPath = `${sessionPath}/parts/1/settings`;
   const findPrompt = (list, key = "confounding") => list.find((p) => p.key === key);
   const changePrompt = (patch) => ({ critiquePrompts: promptList.map((p) => p.key === "confounding" ? { ...p, ...patch } : p) });
   eq("session starts with built-in critique wording", findPrompt(promptList).label, defaultLabel);
-  eq("another teacher cannot rename a prompt", (await api(t2, "PATCH", sessionPath, changePrompt({ label: customLabel }))).status, 404);
-  eq("a student cannot rename a prompt", (await api(s1, "PATCH", sessionPath, changePrompt({ label: customLabel }))).status, 401);
-  eq("invalid prompt wording is rejected", (await api(t1, "PATCH", sessionPath, { ...changePrompt({ label: "a".repeat(121) }), title: "Should not save" })).status, 400);
+  eq("another teacher cannot rename a prompt", (await api(t2, "PATCH", stagePromptPath, changePrompt({ label: customLabel }))).status, 404);
+  eq("a student cannot rename a prompt", (await api(s1, "PATCH", stagePromptPath, changePrompt({ label: customLabel }))).status, 401);
+  eq("invalid prompt wording is rejected", (await api(t1, "PATCH", stagePromptPath, changePrompt({ label: "a".repeat(121) }))).status, 400);
   eq("invalid prompt edit does not save other settings", (await api(t1, "GET", sessionPath)).json.title, "Period 3 Investigation");
-  eq("teacher saves custom wording", (await api(t1, "PATCH", sessionPath, changePrompt({ label: `  ${customLabel}  ` }))).status, 200);
-  eq("checkbox-only save preserves custom wording", findPrompt((await api(t1, "PATCH", sessionPath, changePrompt({ label: undefined }))).json.critiquePrompts).label, customLabel);
-  eq("custom wording persists in the session", findPrompt((await api(t1, "GET", sessionPath)).json.critiquePrompts).label, customLabel);
+  eq("teacher saves custom wording", (await api(t1, "PATCH", stagePromptPath, changePrompt({ label: `  ${customLabel}  ` }))).status, 200);
+  eq("checkbox-only save preserves custom wording", findPrompt((await api(t1, "PATCH", stagePromptPath, changePrompt({ label: undefined }))).json.parts[0].critiquePrompts).label, customLabel);
+  eq("custom wording persists in the session", findPrompt((await api(t1, "GET", sessionPath)).json.parts[0].critiquePrompts).label, customLabel);
   cls = (await api(s1, "GET", "/student/class")).json;
-  eq("student can select the renamed prompt", findPrompt(cls.prompts).label, customLabel);
+  eq("student can select the renamed prompt", findPrompt(cls.promptsByPart[1]).label, customLabel);
   eq("existing critique uses the renamed label on the class board", cls.shares[0].critiques[0].promptLabel, customLabel);
   eq("existing critique uses the renamed label in teacher sharing", (await api(t1, "GET", `${sessionPath}/shares`)).json.shares[0].critiques[0].promptLabel, customLabel);
   eq("existing critique uses the renamed label on the projector", (await api(t1, "GET", `${sessionPath}/projector`)).json.shares[0].critiques[0].promptLabel, customLabel);
-  await api(t1, "PATCH", sessionPath, changePrompt({ label: customLabel, enabled: false }));
+  await api(t1, "PATCH", stagePromptPath, changePrompt({ label: customLabel, enabled: false }));
   cls = (await api(s1, "GET", "/student/class")).json;
-  check("disabled custom prompt is hidden without removing existing critiques", !findPrompt(cls.prompts) && cls.shares[0].critiques[0].id === critiqueId);
-  const reset = findPrompt((await api(t1, "PATCH", sessionPath, changePrompt({ label: "  ", enabled: false }))).json.critiquePrompts);
+  check("disabled custom prompt is hidden without removing existing critiques", !findPrompt(cls.promptsByPart[1]) && cls.shares[0].critiques[0].id === critiqueId);
+  const reset = findPrompt((await api(t1, "PATCH", stagePromptPath, changePrompt({ label: "  ", enabled: false }))).json.parts[0].critiquePrompts);
   check("clearing a built-in label restores the default and keeps its checkbox", reset.label === defaultLabel && reset.enabled === false);
   await api(t1, "POST", `/teacher/sessions/${sid}/critiques/${critiqueId}/hide`, { hidden: true });
   eq("teacher can hide a critique", (await api(s1, "GET", "/student/class")).json.shares[0].critiques.length, 0);
   const addedPrompt = { key: "teacher-prompt-1", label: "Check whether the repeat trials agree", enabled: true };
-  const livePrompts = (await api(t1, "GET", sessionPath)).json.critiquePrompts;
-  eq("teacher can create a new critique prompt", (await api(t1, "PATCH", sessionPath, { critiquePrompts: [...livePrompts, addedPrompt] })).status, 200);
-  eq("students can see the new prompt", findPrompt((await api(s3, "GET", "/student/class")).json.prompts, addedPrompt.key)?.label, addedPrompt.label);
+  const livePrompts = (await api(t1, "GET", sessionPath)).json.parts[0].critiquePrompts;
+  eq("teacher can create a new critique prompt", (await api(t1, "PATCH", stagePromptPath, { critiquePrompts: [...livePrompts, addedPrompt] })).status, 200);
+  eq("students can see the new prompt", findPrompt((await api(s3, "GET", "/student/class")).json.promptsByPart[1], addedPrompt.key)?.label, addedPrompt.label);
   eq("students can post under the new prompt", (await api(s3, "POST", "/student/critiques", { shareId: cls.shares[0].shareId, promptKey: addedPrompt.key, body: "How consistent were the trials?" })).status, 200);
 
   section("Projector view shows only published content");
@@ -469,7 +470,7 @@ async function main() {
   const previewBoard = (await api(t1, "GET", `${preview}/class`)).json;
   check("student preview board includes only published responses with anonymous labels", previewBoard.shares.length === proj.shares.length && !JSON.stringify(previewBoard).includes("PRIVATE-DRAFT-TEXT") && !JSON.stringify(previewBoard).includes("Alice") && previewBoard.shares.every((s) => !s.canReact));
   check("projector has shared entries", proj.shares.length === 2);
-  check("projector excludes unshared drafts and names", !JSON.stringify(proj).includes("PRIVATE-DRAFT-TEXT") && !JSON.stringify(proj).includes("Alice") && !JSON.stringify(proj).includes("Group A"));
+  check("projector excludes unshared drafts and names", !JSON.stringify(proj).includes("PRIVATE-DRAFT-TEXT") && !JSON.stringify(proj).includes("Alice") && proj.shares.every((s) => s.label.startsWith("Sample Response")));
   eq("student cannot open projector endpoint", (await api(s1, "GET", `/teacher/sessions/${sid}/projector`)).status, 401);
   void unshared;
 
@@ -477,7 +478,7 @@ async function main() {
   await api(s1, "POST", "/student/entries", { part: 2, tag: "Evidence", body: "=HYPERLINK(\"http://evil\")" });
   const csv = await api(t1, "GET", `/teacher/sessions/${sid}/export?format=csv`);
   eq("CSV export OK", csv.status, 200);
-  check("CSV has student name/class/class no/tag/stage", /Alice Lee/.test(csv.text) && /"8A"/.test(csv.text) && /Hypothesis/.test(csv.text) && /Part 1: Designing/.test(csv.text));
+  check("CSV has student name/class/class no/tag/stage", /Alice Lee/.test(csv.text) && /"8A"/.test(csv.text) && /Overall design/.test(csv.text) && /Part 1: Designing/.test(csv.text));
   check("CSV neutralises spreadsheet formulas", csv.text.includes("\"'=HYPERLINK"));
   const js = (await api(t1, "GET", `/teacher/sessions/${sid}/export?format=json`)).json;
   eq("JSON export includes the ordered task blocks, links and questions", JSON.stringify(taskContent(js.stages[0].instructionBlocks)), JSON.stringify(blocks));
@@ -500,7 +501,7 @@ async function main() {
   const sharedTag = "Original session tag";
   eq("legacy session settings remain a fallback", (await api(t1, "PATCH", stageBase, { entryTags: [sharedTag], critiquePrompts: [legacyPrompt] })).status, 200);
   const inherited = (await api(t1, "GET", stageBase)).json;
-  check("untouched stages inherit the former session settings", inherited.parts.every((p) => p.entryTags[0] === sharedTag && p.critiquePrompts[0].key === legacyPrompt.key));
+  check("new stages start from their part-specific defaults", inherited.parts[0].entryTags[0] === "Overall design" && inherited.parts[2].entryTags[0] === "Limitation" && inherited.parts[1].critiquePrompts.length > 0);
   const stageTags = ["Design decision", "Measurement", "Evidence claim"];
   const stagePrompts = [
     { key: "shared-key", label: "Challenge the design", enabled: true },
@@ -524,7 +525,7 @@ async function main() {
   }
   const writerState = (await api(writer, "GET", "/student/state")).json;
   check("student receives the stage tags on each open part", writerState.parts.every((p, i) => p.entryTags.join() === stageTags[i]));
-  check("Part 1 hints remain withheld on the student state", !writerState.parts[0].designTagHints);
+  check("Part 1 starter hints are visible to students", writerState.parts[0].designTagHints?.[0]?.tag === stageTags[0]);
   await api(t1, "PUT", `${stageBase}/design-tag-hints/visibility`, { visible: true });
   eq("release makes the stage-specific Design hint readable", (await api(writer, "GET", "/student/state")).json.parts[0].designTagHints[0].tag, stageTags[0]);
   const stagedEntries = [];

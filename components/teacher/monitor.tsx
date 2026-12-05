@@ -180,7 +180,10 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
             <div key={p.part} className="card">
               <div className="mb-3 text-sm font-bold">
                 {p.title}
-                {p.entryMode === "individual" && <span className="badge ml-2 bg-violet-100 text-violet-800">Individual entries</span>}
+                {p.entriesEnabled === false
+                  ? <span className="badge ml-2 bg-sky-100 text-sky-900">Questions only</span>
+                  : p.entryMode === "individual" && <span className="badge ml-2 bg-violet-100 text-violet-800">Individual entries</span>}
+                {p.stageSettingsEnabled === false && <span className="badge ml-2 bg-slate-200 text-slate-700">Stage settings off</span>}
               </div>
               <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label={`Visibility of Part ${p.part}`}>
                 {VIS.map((o) => (

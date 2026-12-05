@@ -4,7 +4,7 @@ import { requireTeacher, ownSession, ownSetupSession, ownGroup, mustBeActive, su
 import { createSession, cloneSession, partConfig, setQuestions, activeGroupIds, entryTagsFor, designHintsFor, designHintsVisible, instructionBlocksFor, studentPart, touchDesignTemplate, ensureDesignSession, saveTagHints, setTagHintsVisible, tagHintsFor, tagHintsVisible } from "../sessions";
 import { entriesWhere, deleteImageFile } from "../entries";
 import { classBoardFor, critiquePromptsOf, stageCritiquePrompts, reactionsFor } from "../sharing";
-import { LIMITS, PART_TITLES, ONLINE_WINDOW_MS, DEFAULT_CRITIQUE_PROMPTS, MAX_QUESTION_OPTIONS, OPTION_MAX, normaliseQuestion, isGraded, type GuidingQuestion, type InstructionBlock } from "../constants";
+import { LIMITS, PART_TITLES, ONLINE_WINDOW_MS, DEFAULT_CRITIQUE_PROMPTS, DEFAULT_PROMPTS_BY_PART, MAX_QUESTION_OPTIONS, OPTION_MAX, normaliseQuestion, isGraded, type GuidingQuestion, type InstructionBlock } from "../constants";
 import { randomUUID } from "node:crypto";
 import { attachmentInfo, attachmentRow, downloadExtraFile, downloadInstructionFile, extraInfo, extraRow, receiveInstructionFile, removeInstructionFile, uploadsInProgress, type ExtraKind } from "../instruction-files";
 import { revokeStudentTokens } from "../auth";
@@ -174,7 +174,7 @@ function updateSessionSettings(ctx: Ctx) {
   let promptsJson: string | undefined;
   if ("critiquePrompts" in b) {
     if (!Array.isArray(b.critiquePrompts) || b.critiquePrompts.length > LIMITS.critiquePromptCount) throw bad(`Use up to ${LIMITS.critiquePromptCount} critique prompts.`);
-    const defaults = new Map(DEFAULT_CRITIQUE_PROMPTS.map((p) => [p.key, p.label]));
+    const defaults = new Map((part === undefined ? DEFAULT_CRITIQUE_PROMPTS : DEFAULT_PROMPTS_BY_PART[part] ?? DEFAULT_CRITIQUE_PROMPTS).map((p) => [p.key, p.label]));
     const current = critiquePromptsOf(s, part);
     const currentLabels = new Map(current.map((p) => [p.key, p.label]));
     const next = (b.critiquePrompts as unknown[]).map((value) => {
@@ -219,6 +219,14 @@ function updateSessionSettings(ctx: Ctx) {
         "INSERT INTO stage_settings(session_id,part,tags_json,prompts_json) VALUES(?,?,?,?) ON CONFLICT(session_id,part) DO UPDATE SET tags_json=COALESCE(excluded.tags_json,tags_json),prompts_json=COALESCE(excluded.prompts_json,prompts_json)",
         sid, part, tags === undefined ? null : JSON.stringify(tags), promptsJson ?? null,
       );
+      if ("entriesEnabled" in b) {
+        if (typeof b.entriesEnabled !== "boolean") throw bad("Choose whether entries are on for this part.");
+        run("UPDATE session_parts SET entries_enabled=? WHERE session_id=? AND part=?", b.entriesEnabled ? 1 : 0, sid, part);
+      }
+      if ("stageSettingsEnabled" in b) {
+        if (typeof b.stageSettingsEnabled !== "boolean") throw bad("Choose whether stage settings are on for this part.");
+        run("UPDATE session_parts SET stage_settings_enabled=? WHERE session_id=? AND part=?", b.stageSettingsEnabled ? 1 : 0, sid, part);
+      }
     } else {
       if ("title" in b) run("UPDATE sessions SET title=? WHERE id=?", str(b.title, 150, "Session title"), sid);
       if ("anonymiseSharing" in b) run("UPDATE sessions SET anonymise_sharing=? WHERE id=?", b.anonymiseSharing ? 1 : 0, sid);
@@ -242,7 +250,7 @@ function questionList(raw: unknown, max: number, label: string): GuidingQuestion
     if (typeof value !== "string" && (!value || typeof value !== "object" || Array.isArray(value))) throw bad(`${label} must be text or question objects.`);
     if (value && typeof value === "object") {
       const v = value as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown };
-      const type = v.type === "mc" || v.type === "checkbox" || v.type === "tf" || v.type === "short" ? v.type : "text";
+      const type = v.type === "mc" || v.type === "checkbox" || v.type === "tf" || v.type === "short" || v.type === "long" ? v.type : "text";
       let options: string[] | undefined;
       if (type === "mc" || type === "checkbox") {
         if (!Array.isArray(v.options)) throw bad("A multiple-choice or checkbox question needs at least two options.");
@@ -286,6 +294,7 @@ route("PUT", "/teacher/sessions/:id/parts/:n", (ctx) => {
   const qs = questionList(b.questions, 20, "Guiding questions");
   const customTitle = b.title === undefined ? undefined : str(b.title, 120, "Part name", { optional: true });
   const entryMode = b.entryMode === undefined ? undefined : b.entryMode === "individual" ? "individual" : b.entryMode === "group" ? "group" : (() => { throw bad("Entry mode must be group or individual."); })();
+  const entriesEnabled = b.entriesEnabled === undefined ? undefined : b.entriesEnabled === true;
   const sid = num(s.id);
   let blocks: InstructionBlock[] | undefined;
   if ("instructionBlocks" in b) {
@@ -316,7 +325,7 @@ route("PUT", "/teacher/sessions/:id/parts/:n", (ctx) => {
   }
   const removedFiles: string[] = [];
   tx(() => {
-    run("UPDATE session_parts SET instructions=?, web_link=?, title=COALESCE(?,title), entry_mode=COALESCE(?,entry_mode) WHERE session_id=? AND part=?", instructions, link, customTitle ?? null, entryMode ?? null, sid, part);
+    run("UPDATE session_parts SET instructions=?, web_link=?, title=COALESCE(?,title), entry_mode=COALESCE(?,entry_mode), entries_enabled=COALESCE(?,entries_enabled) WHERE session_id=? AND part=?", instructions, link, customTitle ?? null, entryMode ?? null, entriesEnabled === undefined ? null : entriesEnabled ? 1 : 0, sid, part);
     setQuestions(sid, part, qs);
     if (blocks !== undefined) {
       run("INSERT INTO part_instruction_blocks(session_id,part,blocks_json) VALUES(?,?,?) ON CONFLICT(session_id,part) DO UPDATE SET blocks_json=excluded.blocks_json", sid, part, JSON.stringify(blocks));
@@ -692,7 +701,7 @@ route("GET", "/teacher/sessions/:id/status", (ctx) => {
   const unassigned = all("SELECT COUNT(*) AS n FROM students WHERE session_id=? AND unassigned=1", sid)[0];
   const timers = [1, 2, 3].map((part) => ({ part, timer: timerFor(sid, part) }));
   const configs = partConfig(sid);
-  return { status: s.status, serverTime: now(), timers, designHintsVisible: designHintsVisible(sid), designHintCount, hints, unassignedCount: num(unassigned.n), parts: configs.map((p) => ({ part: p.part, title: p.title, visibility: p.visibility, entryMode: p.entryMode })), groups, summary, recovery, overrides };
+  return { status: s.status, serverTime: now(), timers, designHintsVisible: designHintsVisible(sid), designHintCount, hints, unassignedCount: num(unassigned.n), parts: configs.map((p) => ({ part: p.part, title: p.title, visibility: p.visibility, entryMode: p.entryMode, entriesEnabled: p.entriesEnabled, stageSettingsEnabled: p.stageSettingsEnabled })), groups, summary, recovery, overrides };
 });
 
 const individualPath = "/teacher/sessions/:id/students/:studentId/parts/:part/submission";

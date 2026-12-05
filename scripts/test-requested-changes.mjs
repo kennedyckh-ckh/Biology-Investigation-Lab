@@ -35,6 +35,11 @@ const sid = created.json.id;
 const detail = (await api(t,"GET",`/teacher/sessions/${sid}`)).json;
 ok("new part has default title", detail.parts[0].title === "Part 1: Designing the Investigation");
 ok("new part defaults to group entries", detail.parts[0].entryMode === "group");
+ok("new session defaults to Group 1 and Group 2", detail.groups[0].name === "Group 1" && detail.groups[1].name === "Group 2");
+ok("Part 1 starts with the new entry tags", detail.parts[0].entryTags[0] === "Overall design" && detail.parts[0].entryTags.includes("Reliability"));
+ok("Part 1 starts with the design hints", detail.parts[0].tagHints.length === 8 && detail.parts[0].tagHints[0].tag === "Overall design");
+ok("Part 1 starts with the new critique prompts", detail.parts[0].critiquePrompts.some((p) => p.label === "Improve the accuracy of the data"));
+ok("Part 3 starts with Limitation, Error, Improvement", detail.parts[2].entryTags.join(",") === "Limitation,Error,Improvement");
 const save = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{
   title:"Team Design Lab", entryMode:"individual", instructions:"Design it.",
   questions:[
@@ -42,6 +47,7 @@ const save = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{
     {text:"A control variable is kept the same.",type:"tf",correct:[0]},
     {text:"Which are measured in grams?",type:"checkbox",options:["Mass of water","Time","Volume"],correct:[0]},
     {text:"Say why you repeat the trial.",type:"short"},
+    {text:"Explain your design in detail.",type:"long"},
   ],
   instructionBlocks:[{title:"Plan",text:"Write your plan.",webLink:"",questions:[{text:"What will you change?",type:"mc",options:["Towel","Water"]}]}]
 });
@@ -54,6 +60,7 @@ ok("TF question kept", d2.questions[1].type==="tf");
 const savedQs = d2.questions;
 ok("checkbox question keeps choices and key", savedQs[2].type==="checkbox" && savedQs[2].correct?.[0]===0);
 ok("short answer question kept", savedQs[3].type==="short");
+ok("extended response question kept", savedQs[4].type==="long");
 const bad = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{title:"x",instructions:"",webLink:"",questions:[{text:"Bad",type:"mc",options:["one"]}],instructionBlocks:[]});
 ok("MC needs two choices", bad.status===400);
 
@@ -67,8 +74,9 @@ const state = (await api(s,"GET","/student/state")).json;
 ok("student sees custom title", state.parts[0].title==="Team Design Lab");
 ok("student sees individual mode", state.parts[0].entryMode==="individual");
 ok("student sees question formats", state.parts[0].questions[0].type==="mc");
-await api(s,"POST","/student/entries",{part:1,tag:"Aim",body:"Ann's private aim"});
-await api(s2,"POST","/student/entries",{part:1,tag:"Aim",body:"Ben's private aim"});
+ok("Part 1 starter hints are visible", state.parts[0].designTagHints?.length === 8);
+await api(s,"POST","/student/entries",{part:1,tag:"Overall design",body:"Ann's private aim"});
+await api(s2,"POST","/student/entries",{part:1,tag:"Overall design",body:"Ben's private aim"});
 const annEntries = (await api(s,"GET","/student/entries?part=1")).json;
 ok("individual mode hides teammates' entries", annEntries.entries.length===1 && annEntries.entries[0].body.includes("Ann"));
 ok("individual mode says so", annEntries.entryMode==="individual");
@@ -83,6 +91,8 @@ const ans3 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[2],value:[
 ok("checkbox answer is marked", ans3.status===200 && ans3.json.correct===true);
 const ans4 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[3],value:"Because one trial can be an outlier."});
 ok("short answer is saved unmarked", ans4.status===200 && ans4.json.correct===null);
+const ans5 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[4],value:"A long explanation. ".repeat(20)});
+ok("extended response is saved unmarked", ans5.status===200 && ans5.json.correct===null && String(ans5.json.value).length > 200);
 const badAnswer = await api(s,"POST","/student/parts/1/answers",{key:qkeys[0],value:9});
 ok("out-of-range choice is rejected", badAnswer.status===400);
 const storedAnswers = (await api(s,"GET","/student/entries?part=1")).json.answers;
@@ -153,6 +163,27 @@ const after = (await api(s,"GET","/student/state")).json.parts[0].timer;
 ok("student sees the reopen", after.unlocked===true);
 const relock = await api(t,"PUT",`/teacher/sessions/${sid}/students/${member.id}/parts/1/timer-unlock`,{unlocked:false});
 ok("teacher can lock again", relock.status===200 && relock.json.timer.unlocked===false);
+
+// Entries can be switched off so a part only collects guiding-question answers.
+const offEntries = await api(t,"PATCH",`/teacher/sessions/${sid}/parts/1/settings`,{entriesEnabled:false});
+ok("teacher can turn entries off", offEntries.status===200 && offEntries.json.parts[0].entriesEnabled===false);
+ok("student sees entries are off", (await api(s,"GET","/student/state")).json.parts[0].entriesEnabled===false);
+const blockedEntry = await api(s,"POST","/student/entries",{part:1,tag:"Accuracy",body:"Should not save"});
+ok("entry writing is refused when entries are off", blockedEntry.status===403 && blockedEntry.json.error==="entries_disabled");
+const blockedGroupSubmit = await api(s,"POST","/student/submit",{part:1,confirm:true});
+ok("group submission is refused when entries are off", blockedGroupSubmit.status===403);
+const onEntries = await api(t,"PATCH",`/teacher/sessions/${sid}/parts/1/settings`,{entriesEnabled:true});
+ok("teacher can turn entries back on", onEntries.status===200 && onEntries.json.parts[0].entriesEnabled===true);
+
+// Stage settings can be switched off for a part; hints and critique prompts then disappear for students.
+const offStage = await api(t,"PATCH",`/teacher/sessions/${sid}/parts/1/settings`,{stageSettingsEnabled:false});
+ok("teacher can turn stage settings off", offStage.status===200 && offStage.json.parts[0].stageSettingsEnabled===false);
+const stageState = (await api(s,"GET","/student/state")).json;
+ok("stage settings off hides design tag hints", !stageState.parts[0].designTagHints);
+const boardOff = (await api(s,"GET","/student/class")).json;
+ok("stage settings off removes critique prompts for that part", (boardOff.promptsByPart?.[1] ?? []).length === 0);
+const onStage = await api(t,"PATCH",`/teacher/sessions/${sid}/parts/1/settings`,{stageSettingsEnabled:true});
+ok("teacher can turn stage settings back on", onStage.status===200 && onStage.json.parts[0].stageSettingsEnabled===true);
 
 console.log(`\n${pass} passed, ${fails.length} failed`);
 if (fails.length) { console.log(fails); process.exit(1); }

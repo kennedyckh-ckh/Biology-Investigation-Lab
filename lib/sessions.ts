@@ -2,11 +2,38 @@ import crypto, { randomUUID } from "node:crypto";
 import { constants as fsConstants, copyFileSync } from "node:fs";
 import path from "node:path";
 import { UPLOAD_DIR, all, get, run, tx, now, num, type Row } from "./db";
-import { DEFAULT_CRITIQUE_PROMPTS, TAGS, partTitle, normaliseQuestion, isGraded, type DesignTagHint, type GuidingQuestion, type InstructionBlock } from "./constants";
+import {
+  DEFAULT_CRITIQUE_PROMPTS, DEFAULT_TAGS_BY_PART, DEFAULT_PROMPTS_BY_PART, defaultHintRecords,
+  TAGS, partTitle, normaliseQuestion, isGraded,
+  type DesignTagHint, type GuidingQuestion, type InstructionBlock,
+} from "./constants";
 import { attachmentInfo, extraInfo, removeInstructionFile, taskAttachmentInfo, taskPdfInfo } from "./instruction-files";
 import { stageCritiquePrompts } from "./sharing";
 import { timerFor } from "./timers";
 import { copyAiPolicy } from "./ai-policy";
+
+/** New sessions start with the part-specific tags, hints and critique prompts. */
+function seedPartDefaults(sid: number) {
+  for (const part of [1, 2, 3]) {
+    const tags = DEFAULT_TAGS_BY_PART[part];
+    const prompts = DEFAULT_PROMPTS_BY_PART[part];
+    if (!tags && !prompts) continue;
+    run(
+      "INSERT INTO stage_settings(session_id,part,tags_json,prompts_json) VALUES(?,?,?,?)",
+      sid, part,
+      tags ? JSON.stringify(tags) : null,
+      prompts ? JSON.stringify(prompts) : null
+    );
+  }
+  const p1Hints = defaultHintRecords(1);
+  if (p1Hints.length) {
+    run("INSERT INTO design_tag_hints(session_id,hints_json) VALUES(?,?)", sid, JSON.stringify(p1Hints));
+    // The starter definitions are useful from the moment Part 1 opens; the teacher can hide them in Setup or Live monitor.
+    run("INSERT OR IGNORE INTO design_hint_release(session_id) VALUES(?)", sid);
+  }
+  const p3Hints = defaultHintRecords(3);
+  if (p3Hints.length) run("INSERT INTO stage_tag_hints(session_id,part,hints_json) VALUES(?,3,?)", sid, JSON.stringify(p3Hints));
+}
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export function newJoinCode(): string {
@@ -37,8 +64,9 @@ export function createSession(teacherId: number, title: string, templateId?: num
     for (const part of [1, 2, 3]) {
       run("INSERT INTO session_parts(session_id,part,instructions,web_link,visibility) VALUES(?,?,?,?,?)", sid, part, "", "", part === 1 ? "open" : "visible");
     }
-    run("INSERT INTO groups(session_id,name) VALUES(?,?)", sid, "Group A");
-    run("INSERT INTO groups(session_id,name) VALUES(?,?)", sid, "Group B");
+    seedPartDefaults(sid);
+    run("INSERT INTO groups(session_id,name) VALUES(?,?)", sid, "Group 1");
+    run("INSERT INTO groups(session_id,name) VALUES(?,?)", sid, "Group 2");
     return sid;
   });
 }
@@ -64,8 +92,9 @@ export function ensureDesignSession(templateId: number): number {
         run("INSERT INTO session_questions(session_id,part,position,text) VALUES(?,?,?,?)", sid, part, num(q.position), String(q.text));
       }
     }
-    run("INSERT INTO groups(session_id,name) VALUES(?,?)", sid, "Group A");
-    run("INSERT INTO groups(session_id,name) VALUES(?,?)", sid, "Group B");
+    seedPartDefaults(sid);
+    run("INSERT INTO groups(session_id,name) VALUES(?,?)", sid, "Group 1");
+    run("INSERT INTO groups(session_id,name) VALUES(?,?)", sid, "Group 2");
     run("UPDATE templates SET design_session_id=? WHERE id=?", sid, templateId);
     return sid;
   };
@@ -92,7 +121,7 @@ export function deleteDesignSession(sessionId: number) {
 
 export function questionsFor(sessionId: number, part: number): (GuidingQuestion & { id: number; key: string })[] {
   return all("SELECT id,text,qtype,options_json,correct_json,qid FROM session_questions WHERE session_id=? AND part=? ORDER BY position,id", sessionId, part).map((q) => {
-    const type = q.qtype === "mc" || q.qtype === "checkbox" || q.qtype === "tf" || q.qtype === "short" ? q.qtype : "text";
+    const type = q.qtype === "mc" || q.qtype === "checkbox" || q.qtype === "tf" || q.qtype === "short" || q.qtype === "long" ? q.qtype : "text";
     let options: string[] = [];
     let correct: number[] = [];
     try { options = JSON.parse(String(q.options_json ?? "[]")) as string[]; } catch { options = []; }
@@ -151,6 +180,8 @@ export function partConfig(sessionId: number) {
       part,
       title: partTitle(part, p.title),
       entryMode: p.entry_mode === "individual" ? "individual" : "group",
+      entriesEnabled: !!num(p.entries_enabled ?? 1),
+      stageSettingsEnabled: !!num(p.stage_settings_enabled ?? 1),
       instructions: String(p.instructions),
       instructionBlocks: instructionBlocksFor(sessionId, part, prefix),
       webLink: String(p.web_link),
@@ -187,6 +218,8 @@ export function studentPart(sessionId: number, part: number, prefix = "/api/stud
     questionHintKeys: questionChatKeys(sessionId, part),
     entryTags,
     entryMode: p.entry_mode === "individual" ? "individual" : "group",
+    entriesEnabled: !!num(p.entries_enabled ?? 1),
+    stageSettingsEnabled: !!num(p.stage_settings_enabled ?? 1),
     hintChat: chatEnabled(sessionId, part),
     hintChatName: chatName(sessionId, part),
     timer: timerFor(sessionId, part, studentId),
@@ -200,7 +233,8 @@ export function entryTagsFor(sessionId: number, part?: number): readonly string[
     if (stage?.tags_json != null) return JSON.parse(String(stage.tags_json)) as string[];
   }
   const saved = get("SELECT tags_json FROM session_entry_tags WHERE session_id=?", sessionId);
-  return saved ? JSON.parse(String(saved.tags_json)) as string[] : TAGS;
+  if (saved) return JSON.parse(String(saved.tags_json)) as string[];
+  return (part === undefined ? undefined : DEFAULT_TAGS_BY_PART[part]) ?? TAGS;
 }
 
 export function designHintsFor(sessionId: number): DesignTagHint[] {
@@ -220,6 +254,8 @@ export function tagHintsFor(sessionId: number, part: number): DesignTagHint[] {
 }
 
 export function tagHintsVisible(sessionId: number, part: number): boolean {
+  const stage = get("SELECT stage_settings_enabled FROM session_parts WHERE session_id=? AND part=?", sessionId, part);
+  if (stage && stage.stage_settings_enabled != null && !num(stage.stage_settings_enabled)) return false;
   if (part === 1) return designHintsVisible(sessionId);
   return !!get("SELECT 1 FROM stage_hint_release WHERE session_id=? AND part=?", sessionId, part);
 }
@@ -369,4 +405,11 @@ export function activeGroupIds(sessionId: number): number[] {
 
 export function sessionRow(id: number): Row {
   return get("SELECT * FROM sessions WHERE id=?", id)!;
+}
+
+
+/** False when this part only asks students to answer guiding questions. */
+export function entriesEnabledFor(sessionId: number, part: number): boolean {
+  const r = get("SELECT entries_enabled FROM session_parts WHERE session_id=? AND part=?", sessionId, part);
+  return !r || r.entries_enabled == null || !!num(r.entries_enabled);
 }

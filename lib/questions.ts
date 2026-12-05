@@ -36,10 +36,11 @@ export function findQuestion(sessionId: number, part: number, key: string): Ques
 export function answerQuestion(q: GuidingQuestion, raw: unknown): { value: number | number[] | string; correct: boolean | null } {
   const type = q.type;
   if (type === "text") throw bad("This question does not take an answer.", "question_not_answerable");
-  if (type === "short") {
+  if (type === "short" || type === "long") {
     if (typeof raw !== "string") throw bad("Write your answer as text.");
+    const max = type === "long" ? LIMITS.longAnswerMax : LIMITS.shortAnswerMax;
     const value = raw.trim();
-    if (value.length > LIMITS.shortAnswerMax) throw bad(`Keep your answer to ${LIMITS.shortAnswerMax} characters.`);
+    if (value.length > max) throw bad(`Keep your answer to ${max} characters.`);
     return { value, correct: null };
   }
   const choices = choicesOf(q);

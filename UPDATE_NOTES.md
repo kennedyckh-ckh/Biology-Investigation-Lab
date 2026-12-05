@@ -22,7 +22,7 @@ These changes are in the files in this folder. Nothing has been pushed to GitHub
 - Each part has a **Part name** field in Setup. Blank means the built-in name. The custom name is used in the student workspace, teacher monitor, projector, exports, student preview and copies/templates.
 
 ## 5. Guiding questions: more formats, answers and immediate marking
-- Formats: **Discussion** (no answer), **Short answer**, **Multiple choice (one)**, **Checkboxes (one or more)** and **True / False**.
+- Formats: **Discussion** (no answer), **Short answer**, **Extended response** (up to 5,000 characters), **Multiple choice (one)**, **Checkboxes (one or more)** and **True / False**.
 - Each section can set an **answer key**: one correct choice for MC/TF, any combination for checkboxes. Leaving it blank means answers are saved but not marked.
 - Students answer inline in the part or task. MC/TF/checkbox answers save on click and are marked immediately (✓ Correct / Not yet); short answers save for the teacher. A part-level banner shows *Auto-marked answers: x of y correct*.
 - Keys are stable (`session_questions.qid` and `qid` on task questions), so answers survive edits, reordering, session copies and template import. Stored older questions are read as discussions.
@@ -44,21 +44,36 @@ These changes are in the files in this folder. Nothing has been pushed to GitHub
 - While reopened, the student sees “Your teacher reopened this part” and can edit and submit. The server honours this in `assertTimeLeft`.
 - The teacher’s student-timer card also explains where the per-student unlock is.
 
-## 8. Cover page redesign and clipping fix
+## 8. Per-part switches: stage settings and entries
+- **Stage settings** (critique prompts, entry tags and hints) can now be switched **off/on per part** with a button in Setup. When off, students see no critique prompts and no entry-tag hints for that part; entry tags stay available for labelling work.
+- **Entries** can be switched **off/on per part**. With entries off, the part becomes **questions only**: students just answer the guiding questions; entry cards, group/individual submission and “Submit my work” are hidden. The teacher monitor labels the part **Questions only**.
+- The stage-settings panel now also has **Show hints to students / Hide hints from students**, so release no longer requires going to Live monitor. Part 1 starter hints are visible by default in a new session.
+
+## 9. New defaults for a new session
+- Default groups are **Group 1** and **Group 2** (not Group A / B).
+- **Part 1 entry tags:** Overall design, Independent variable(s), Dependent variable(s), Control variables(s), Control, Measurement(s), Accuracy, Reliability.
+- **Part 1 design hints:** the eight definitions supplied (including “Paste a photo of your design” for Overall design).
+- **Part 1 critique prompts:** Ask a clarifying question; Identify a confounding (uncontrolled) variable; Improve the accuracy of the data; Improve the reliability of the data.
+- **Part 3 entry tags:** Limitation, Error, Improvement.
+- **Part 3 hints:** the supplied Limitation, Error and Improvement definitions.
+- **Part 3 critique prompts:** Ask a clarifying question; Improve the accuracy of the data; Improve the reliability of the data. (The last list in the request was labelled Part 1 but followed the Part 3 tags; it is applied to Part 3. Part 2 keeps the original prompts.)
+- Setup has **Restore Part N default tags**, **Load Part N default hints** and **Restore Part N default prompts** for existing sessions.
+
+## 10. Cover page redesign and clipping fix
 - Same information and the same sign-in / join forms, restyled in `app/page.tsx` and `app/globals.css`: deeper navy → indigo → teal gradient, soft animated aurora, fine grid, glass feature cards, gradient headline, premium access card and continue cards. Motion respects `prefers-reduced-motion`.
 - The headline now uses a fluid size (`clamp`) and looser line height, and the gradient word has padding, so “Scientific Investigations” is not clipped on narrow screens or at the gradient edge.
 - Only the **Faculty of Education, The University of Hong Kong** logo appears on the cover, in the **bottom-right corner of the white footer** (40px tall, 48px on wider screens), with no chip. The Innovations in Biology logo was removed from the cover footer; the masthead's top-left stays blank and only the “Biology inquiry workspace” label remains at the top-right. Asset: `public/hku-faculty-of-education.png`.
 - The masthead tagline is now **Biology inquiry workspace** (replacing “Collaborative science inquiry platform”), shown with the stage icon; the duplicate badge was removed from the hero.
 
-## 9. One AI-use wall, after the Class board
+## 11. One AI-use wall, after the Class board
 - “Using AI responsibly” and the AI-use declaration now share one **AI use** tab, placed after **Class board**. It appears when the teacher has shown either section; both stay on the same page.
 
-## 10. Teacher download: instructions and guiding questions (Word)
+## 12. Teacher download: instructions and guiding questions (Word)
 - **Export → Instructions & questions (Word)** produces a `.docx` with every part (custom names), overview text, links, shared file names, every task, and every guiding question — with formats, choices and correct answers marked “✓ answer”.
 - Route: `GET /api/teacher/sessions/:id/export-instructions.docx`.
 
 ## Database
-Additive migrations only (existing `data/app.db` keeps working): `session_parts.title`, `session_parts.entry_mode`, `session_questions.qtype/options_json/qid/correct_json`, `student_timers.unlocked_at`, `part_chat.bot_name`, and the new `part_chat`, `question_chat` and `question_responses` tables.
+Additive migrations only (existing `data/app.db` keeps working): `session_parts.title`, `session_parts.entry_mode`, `session_parts.entries_enabled`, `session_parts.stage_settings_enabled`, `session_questions.qtype/options_json/qid/correct_json`, `student_timers.unlocked_at`, `part_chat.bot_name`, and the new `part_chat`, `question_chat` and `question_responses` tables.
 
 ## Run and test
 ```bash
@@ -67,7 +82,7 @@ npm run build
 npm start            # http://localhost:3000
 ```
 Existing suites still pass (312 + 96 + 119 + 42 checks). The new behaviour is covered by
-`scripts/test-requested-changes.mjs` (51 checks; run against a fresh database on a running server):
+`scripts/test-requested-changes.mjs` (68 checks; run against a fresh database on a running server):
 ```bash
 BASE=http://localhost:3100 DATA_DIR=./data-test npm start -- -p 3100   # in one terminal
 BASE=http://localhost:3100 node scripts/test-requested-changes.mjs

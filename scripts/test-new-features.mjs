@@ -72,10 +72,10 @@ async function main() {
   /* ------------------------------------------------------------------ */
   section("2. Formatted entries (bold, italic, bullets) are stored and exported as plain text");
   const fmt = "[b]Bold claim[/b] and [i]italic[/i]\n- first point\n- second point\nThicker towels absorb more water because of more fibres";
-  const e1 = (await add(a1, 1, "Hypothesis", fmt)).json.entry;
+  const e1 = (await add(a1, 1, "Overall design", fmt)).json.entry;
   eq("formatted entry saved with its tags", e1.body, fmt);
-  await add(a2, 1, "Aim", "Compare brands");
-  const e3 = (await add(b1, 1, "Hypothesis", "ok")).json.entry; // minimal substance
+  await add(a2, 1, "Overall design", "Compare brands");
+  const e3 = (await add(b1, 1, "Overall design", "ok")).json.entry; // minimal substance
   check("minimal entry saved", e3 && e3.body === "ok");
 
   /* ------------------------------------------------------------------ */
@@ -95,8 +95,8 @@ async function main() {
   eq("discussion questions use the chosen groups", (await gen({ kind: "discussion_points", groupIds: [gB] })).status, 200);
   const outs = (await api(t1, "GET", `${base}/ai`)).json.outputs;
   const find = (pred) => outs.find(pred);
-  const twoDraft = find((o) => o.groupNames && o.groupNames.length === 2 && o.groupNames.includes("Group B"));
-  check("draft records which groups it covered", twoDraft && twoDraft.groupNames.includes("Group A") && twoDraft.groupNames.includes("Group B"));
+  const twoDraft = find((o) => o.groupNames && o.groupNames.length === 2 && o.groupNames.includes("Group 2"));
+  check("draft records which groups it covered", twoDraft && twoDraft.groupNames.includes("Group 1") && twoDraft.groupNames.includes("Group 2"));
   const withEmpty = outs.find((o) => o.content.note && /Not included \(no entries yet\): Group 3/.test(o.content.note));
   check("draft names the selected group that had no entries", !!withEmpty);
   const oneGroup = outs.find((o) => o.groupNames && o.groupNames.length === 1 && o.kind === "cross_group");
@@ -165,10 +165,10 @@ async function main() {
   check("student sees the countdown", tm && !tm.enforce && tm.endsAt - seen.serverTime > 9 * 60_000 && tm.endsAt - seen.serverTime <= 10 * 60_000);
   const status = (await api(t1, "GET", `${base}/status`)).json;
   check("teacher status carries the timer and server time", status.timers[0].timer?.enforce === false && typeof status.serverTime === "number");
-  eq("a visible-only timer never blocks writing", (await add(a1, 1, "Hypothesis", "still writing")).status, 200);
+  eq("a visible-only timer never blocks writing", (await add(a1, 1, "Overall design", "still writing")).status, 200);
   eq("extend adds minutes", (await api(t1, "POST", `${timer}/extend`, { minutes: 5 })).json.timer.endsAt - started.json.timer.endsAt, 5 * 60_000);
   eq("teacher can switch on closing at zero", (await api(t1, "PUT", `${timer}/enforce`, { enforce: true })).json.timer.enforce, true);
-  eq("time left: students can still write", (await add(a1, 1, "Hypothesis", "before the deadline")).status, 200);
+  eq("time left: students can still write", (await add(a1, 1, "Overall design", "before the deadline")).status, 200);
   let expired = false;
   if (process.env.DATA_DIR) {
     const sqlite = process.getBuiltinModule("node:sqlite");
@@ -179,7 +179,7 @@ async function main() {
     expired = true;
   }
   if (expired) {
-    const late = await add(a1, 1, "Hypothesis", "after the deadline");
+    const late = await add(a1, 1, "Overall design", "after the deadline");
     eq("after a closing timer ends, adding an entry is refused", late.json?.error, "time_up");
     eq("editing an entry is refused too", (await api(a1, "PATCH", `/student/entries/${e1.id}`, { body: "changed late" })).json?.error, "time_up");
     eq("individual submit is refused", (await api(a1, "POST", "/student/submit-individual", { part: 1, confirm: true })).json?.error, "time_up");
@@ -187,7 +187,7 @@ async function main() {
     eq("the saved entry is untouched", (await api(a1, "GET", "/student/entries?part=1")).json.entries.find((e) => e.id === e1.id).body, fmt);
     check("student state reports the timer as expired", (await api(a1, "GET", "/student/state")).json.parts[0].timer.expired === true);
     await api(t1, "POST", `${timer}/extend`, { minutes: 5 });
-    eq("extending after time is up reopens writing", (await add(a1, 1, "Hypothesis", "extended time")).status, 200);
+    eq("extending after time is up reopens writing", (await add(a1, 1, "Overall design", "extended time")).status, 200);
   } else console.log("  skip  timer expiry (set DATA_DIR to the server's data folder to run it)");
   eq("teacher stops the timer", (await api(t1, "DELETE", timer)).status, 200);
   eq("student sees no timer again", (await api(a1, "GET", "/student/state")).json.parts[0].timer, null);
@@ -195,7 +195,7 @@ async function main() {
   /* ------------------------------------------------------------------ */
   section("5. Writing activity (paste tracking)");
   const aiLike = "Photosynthesis is the process by which green plants use sunlight, water and carbon dioxide to create oxygen and energy in the form of sugar. ".repeat(3);
-  const big = (await add(a2, 1, "Observation", aiLike)).json.entry;
+  const big = (await add(a2, 1, "Measurement(s)", aiLike)).json.entry;
   const post = (who, events, part = 1) => api(who, "POST", "/student/activity", { part, events });
   const now = Date.now();
   const r = await post(a2, [
@@ -247,7 +247,7 @@ async function main() {
   eq("you cannot vote on your own question", (await api(a1, "PUT", `/student/qa/${q1}/vote`)).json?.error, "own_question");
   eq("a student cannot delete someone else's question", (await api(a2, "DELETE", `/student/qa/${q1}`)).status, 403);
   const tq = (await api(t1, "GET", `${base}/qa`)).json;
-  check("teacher sees who asked", tq.questions.find((q) => q.id === q1).author.name === "Alice Lee" && tq.questions.find((q) => q.id === q2).author.group === "Group B");
+  check("teacher sees who asked", tq.questions.find((q) => q.id === q1).author.name === "Alice Lee" && tq.questions.find((q) => q.id === q2).author.group === "Group 2");
   eq("another teacher cannot read the wall", (await api(t2, "GET", `${base}/qa`)).status, 404);
   eq("a student cannot use the teacher wall", (await api(a1, "GET", `${base}/qa`)).status, 401);
   eq("teacher reacts", (await api(t1, "POST", `${base}/qa/${q1}/reaction`, { reaction: "heart" })).json.on, true);
@@ -288,8 +288,9 @@ async function main() {
   const pjText = JSON.stringify(pj);
   check("projector shows no student names, emails or drafts", !/Alice|Ben Wong|Cara|example\.com|Photosynthesis is the process/.test(pjText));
   await api(t1, "PATCH", base, { anonymiseSharing: true });
-  const pjAnon = JSON.stringify((await api(t1, "GET", `${base}/projector`)).json);
-  check("with anonymous sharing, group names stay off the projector", !pjAnon.includes("Group A") && !pjAnon.includes("Group B") && pjAnon.includes("Group 1"));
+  const pjAnonData = (await api(t1, "GET", `${base}/projector`)).json;
+  const pjAnon = JSON.stringify(pjAnonData);
+  check("with anonymous sharing, group names stay off the projector", pjAnonData.progress.groups.every((g) => /^Group \d+$/.test(g.name)) && pjAnonData.shares.every((s) => s.label.startsWith("Sample Response")) && !pjAnon.includes("Alice"));
   eq("a student cannot open the projector data", (await api(a1, "GET", `${base}/projector`)).status, 401);
   eq("another teacher cannot open the projector data", (await api(t2, "GET", `${base}/projector`)).status, 404);
 

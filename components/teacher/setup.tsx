@@ -2,7 +2,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/client/api";
 import { EnlargeView, Field, useToast } from "@/components/ui";
-import { LIMITS, PART_TITLES, QUESTION_TYPES, TAGS, isAnswerable, isGraded, type GuidingQuestion, type InstructionFile, type QuestionType } from "@/lib/constants";
+import {
+  LIMITS, PART_TITLES, QUESTION_TYPES, TAGS, DEFAULT_CRITIQUE_PROMPTS, DEFAULT_PROMPTS_BY_PART, DEFAULT_TAGS_BY_PART,
+  defaultHintRecords, isAnswerable, isGraded,
+  type GuidingQuestion, type InstructionFile, type QuestionType,
+} from "@/lib/constants";
 import { partIcon, WorkspaceHeading, WorkspaceIcon } from "@/components/workspace-icon";
 import { RichTextArea } from "@/components/rich-text";
 import type { SessionDetail, PartCfg } from "./types";
@@ -82,6 +86,31 @@ function StageSettings({ session, cfg, onSaved, disabled, forTemplate }: { sessi
   const tagList = [...new Set(tags.split(/\r?\n/).map((tag) => tag.trim()).filter(Boolean))];
   const activeHintTag = tagList.includes(hintTag) ? hintTag : tagList[0] ?? "";
   const [busy, setBusy] = useState(false);
+  const [enabled, setEnabled] = useState(cfg.stageSettingsEnabled !== false);
+  const [hintsVisible, setHintsVisible] = useState(cfg.tagHintsVisible);
+  useEffect(() => { setEnabled(cfg.stageSettingsEnabled !== false); setHintsVisible(cfg.tagHintsVisible); }, [cfg.stageSettingsEnabled, cfg.tagHintsVisible]);
+
+  async function toggleStageSettings(next: boolean) {
+    setBusy(true);
+    try {
+      await api("PATCH", `/teacher/sessions/${session.id}/parts/${cfg.part}/settings`, { stageSettingsEnabled: next });
+      setEnabled(next);
+      toast(next ? `Stage settings are on for Part ${cfg.part}` : `Stage settings are off for Part ${cfg.part}`);
+      onSaved();
+    } catch (e) { toast((e as ApiError).message, "err"); }
+    finally { setBusy(false); }
+  }
+  async function toggleHintsVisible(next: boolean) {
+    setBusy(true);
+    try {
+      await api("PUT", `/teacher/sessions/${session.id}/parts/${cfg.part}/tag-hints/visibility`, { visible: next });
+      setHintsVisible(next);
+      toast(next ? `Part ${cfg.part} hints are visible to students` : `Part ${cfg.part} hints are hidden`);
+      onSaved();
+    } catch (e) { toast((e as ApiError).message, "err"); }
+    finally { setBusy(false); }
+  }
+
   function updatePrompt(key: string, update: { label?: string; enabled?: boolean }) {
     setPrompts((ps) => ps.map((p) => p.key === key ? { ...p, ...update } : p));
   }
@@ -107,12 +136,27 @@ function StageSettings({ session, cfg, onSaved, disabled, forTemplate }: { sessi
       setBusy(false);
     }
   }
+  if (!enabled) return (
+    <section className="rounded-lg border border-slate-200 bg-slate-50 p-3 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-800"><WorkspaceIcon name="settings" />Stage settings are off for Part {cfg.part}</h4>
+          <p className="mt-1 text-xs text-slate-600">Students will not see the peer critique prompts or the entry-tag hints for this part. Entry tags stay available so students can still label their work.</p>
+        </div>
+        <button type="button" className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => toggleStageSettings(true)}>Enable stage settings</button>
+      </div>
+    </section>
+  );
+
   return (
-    <details className="rounded-lg border border-blue-200 bg-blue-50/65 p-3 sm:p-4">
+    <details className="rounded-lg border border-blue-200 bg-blue-50/65 p-3 sm:p-4" open>
       <summary className="cursor-pointer text-sm font-semibold text-blue-950">
         <span className="ml-1 inline-flex items-center gap-2 align-middle"><WorkspaceIcon name="settings" />Stage settings: critique prompts, entry tags and hints</span>
       </summary>
-      <div className="mt-4 space-y-4">
+      <div className="mt-3 flex justify-end">
+        <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={busy || disabled} onClick={() => toggleStageSettings(false)}>Turn off stage settings</button>
+      </div>
+      <div className="mt-1 space-y-4">
       <fieldset className="min-w-0" disabled={busy || disabled} aria-describedby={`critique-prompts-help-${cfg.part}`}>
         <legend className="label">Peer critique prompts for Part {cfg.part}</legend>
         <p id={`critique-prompts-help-${cfg.part}`} className="mb-2 text-xs text-slate-600">
@@ -143,6 +187,10 @@ function StageSettings({ session, cfg, onSaved, disabled, forTemplate }: { sessi
             Discard new prompts
           </button>
         )}
+        <button type="button" className="btn-ghost btn-sm mt-2 ml-2" disabled={busy || disabled}
+          onClick={() => setPrompts((DEFAULT_PROMPTS_BY_PART[cfg.part] ?? DEFAULT_CRITIQUE_PROMPTS).map((p) => ({ ...p })))}>
+          Restore Part {cfg.part} default prompts
+        </button>
       </fieldset>
       <details className="rounded-lg border border-blue-100 bg-white p-3">
         <summary className="cursor-pointer text-sm font-semibold">Customise entry tags</summary>
@@ -150,15 +198,25 @@ function StageSettings({ session, cfg, onSaved, disabled, forTemplate }: { sessi
           <Field label={`Entry tags for Part ${cfg.part}`} hint="Enter one tag per line. This list applies only to this stage. Existing entries keep their original tags.">
             <textarea className="input min-h-[140px]" rows={6} value={tags} onChange={(e) => { setTags(e.target.value); setTagsEdited(true); }} disabled={busy || disabled} />
           </Field>
-          <button type="button" className="btn-ghost btn-sm" onClick={() => { setTags(TAGS.join("\n")); setTagsEdited(true); }} disabled={busy || disabled}>
-            Restore default tags
+          <button type="button" className="btn-ghost btn-sm" onClick={() => { setTags((DEFAULT_TAGS_BY_PART[cfg.part] ?? TAGS).join("\n")); setTagsEdited(true); }} disabled={busy || disabled}>
+            Restore Part {cfg.part} default tags
           </button>
         </div>
       </details>
       <details className="rounded-lg border border-blue-100 bg-white p-3">
         <summary className="cursor-pointer text-sm font-semibold text-blue-900">{cfg.part === 1 ? "Design entry-tag hints" : `Part ${cfg.part} entry-tag hints`}</summary>
         <div className="mt-3 space-y-3">
-          <p className="text-sm text-slate-600">Write a short definition, example or question, then save your settings. {forTemplate ? `Hints are copied to each teacher's session and stay hidden until the teacher releases them in Live monitor.` : cfg.tagHintsVisible ? `Hints are released. Students can open them while Part ${cfg.part} is open. To hide them, go to Live monitor.` : `To release the saved hints, click “Show Part ${cfg.part} hints” in Live monitor.`}</p>
+          <p className="text-sm text-slate-600">Write a short definition, example or question, then save your settings. {forTemplate ? `Hints are copied to each teacher's session.` : hintsVisible ? `Students can open these hints while Part ${cfg.part} is open.` : `Students cannot see these hints yet.`}</p>
+          {!forTemplate && (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={`btn-sm ${hintsVisible ? "btn-ghost" : "btn-primary"}`} disabled={busy || disabled} onClick={() => toggleHintsVisible(!hintsVisible)}>
+                {hintsVisible ? "Hide hints from students" : "Show hints to students"}
+              </button>
+              <button type="button" className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => { setHints(defaultHintRecords(cfg.part)); setHintsEdited(true); }}>
+                Load Part {cfg.part} default hints
+              </button>
+            </div>
+          )}
           {activeHintTag ? (
             <>
               <Field label="Choose a tag">
@@ -309,6 +367,7 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
   const toast = useToast();
   const [title, setTitle] = useState(cfg.title.replace(/^Part \d+:\s*/, ""));
   const [entryMode, setEntryMode] = useState<"group" | "individual">(cfg.entryMode);
+  const [entriesEnabled, setEntriesEnabled] = useState(cfg.entriesEnabled !== false);
   const [instructions, setInstructions] = useState(cfg.instructions);
   const [blocks, setBlocks] = useState(cfg.instructionBlocks);
   const [link, setLink] = useState(cfg.webLink);
@@ -321,6 +380,7 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
       preSaveCfg.current = null;
       setTitle(cfg.title.replace(/^Part \d+:\s*/, ""));
       setEntryMode(cfg.entryMode);
+      setEntriesEnabled(cfg.entriesEnabled !== false);
       setInstructions(cfg.instructions);
       setBlocks(cfg.instructionBlocks);
       setLink(cfg.webLink);
@@ -335,7 +395,7 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
     setBusy(true);
     try {
       const result = await api<{ parts: PartCfg[] }>("PUT", `/teacher/sessions/${sessionId}/parts/${cfg.part}`, {
-        title: title.trim(), entryMode, instructions,
+        title: title.trim(), entryMode, entriesEnabled, instructions,
         instructionBlocks: blocks.map(({ id, title, text, webLink, questions }) => ({ id, title, text, webLink, questions: questions.filter((q) => q.text.trim()) })),
         webLink: link, questions: qs.filter((q) => q.text.trim()),
       });
@@ -343,6 +403,7 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
       preSaveCfg.current = cfg;
       setTitle(saved.title.replace(/^Part \d+:\s*/, ""));
       setEntryMode(saved.entryMode);
+      setEntriesEnabled(saved.entriesEnabled !== false);
       setInstructions(saved.instructions);
       setBlocks(saved.instructionBlocks);
       setLink(saved.webLink);
@@ -369,12 +430,21 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
         <Field label="Part name" hint={`Students see this instead of the default “${PART_TITLES[cfg.part]}”. Leave it blank to use the default.`}>
           <input className="input" value={title} onChange={(e) => touch(setTitle)(e.target.value)} disabled={disabled || busy} maxLength={120} placeholder={PART_TITLES[cfg.part].replace(/^Part \d+:\s*/, "")} />
         </Field>
-        <Field label="Who writes the entries?" hint="Individual: each student sees and submits only their own work; group entries and group submission are turned off for this part.">
-          <select className="input" value={entryMode} onChange={(e) => touch(setEntryMode)(e.target.value === "individual" ? "individual" : "group")} disabled={disabled || busy}>
+        <Field label="Who writes the entries?" hint="Only used when entries are on. Individual: each student sees and submits only their own work; group entries and group submission are turned off.">
+          <select className="input" value={entryMode} onChange={(e) => touch(setEntryMode)(e.target.value === "individual" ? "individual" : "group")} disabled={disabled || busy || !entriesEnabled}>
             <option value="group">Group entries (shared with the group)</option>
             <option value="individual">Individual entries (private to each student)</option>
           </select>
         </Field>
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/60 p-2.5 sm:col-span-2">
+          <div className="min-w-0">
+            <div className="text-sm font-semibold text-blue-950">{entriesEnabled ? "Entries are on for this part" : "Questions only — entries are off"}</div>
+            <p className="mt-0.5 text-xs text-slate-600">{entriesEnabled ? "Students write group or individual entries and submit them. Turn this off if this part should only ask the guiding questions." : "Students only answer the guiding questions. Entry cards, group submission and “Submit my work” are hidden for this part."}</p>
+          </div>
+          <button type="button" className={`btn-sm ${entriesEnabled ? "btn-ghost" : "btn-primary"}`} disabled={disabled || busy} onClick={() => touch(setEntriesEnabled)(!entriesEnabled)}>
+            {entriesEnabled ? "Turn off entries" : "Turn on entries"}
+          </button>
+        </div>
       </div>
       <HintChatSetup sessionId={sessionId} part={cfg.part} chat={cfg.chat} onSaved={onSaved} disabled={disabled || busy} />
       <Field label="Part overview" hint="Optional. Students see this before the numbered tasks. Select text, then use the toolbar to format it.">
@@ -750,6 +820,7 @@ function QuestionList({ questions, onChange, disabled, taskNumber, sessionId, pa
 
             {q.type === "text" && <p className="mt-1.5 pl-5 text-xs text-slate-600">A discussion prompt. Students see it but do not type an answer here.</p>}
             {q.type === "short" && <p className="mt-1.5 pl-5 text-xs text-slate-600">Students write a short answer. It is saved for the teacher but not auto-marked.</p>}
+            {q.type === "long" && <p className="mt-1.5 pl-5 text-xs text-slate-600">Students write an extended response (up to 5,000 characters). It is saved for the teacher but not auto-marked.</p>}
 
             {isAnswerable(q.type) && q.key && sessionId !== undefined && part !== undefined && (
               <div className="pl-5">

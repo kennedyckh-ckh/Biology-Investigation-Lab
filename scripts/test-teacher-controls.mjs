@@ -107,11 +107,11 @@ async function main() {
 
   section("Entry-tag hints in Parts 2 and 3");
   const stage = (n) => `${base}/parts/${n}/settings`;
-  eq("Part 2 hint must use a Part 2 tag", (await api(t1, "PATCH", stage(2), { entryTags: ["Observation", "Result"], tagHints: [{ tag: "Hypothesis", hint: "x" }] })).status, 400);
+  eq("Part 2 hint must use a Part 2 tag", (await api(t1, "PATCH", stage(2), { entryTags: ["Observation", "Result"], tagHints: [{ tag: "Overall design", hint: "x" }] })).status, 400);
   eq("teacher writes a Part 2 hint", (await api(t1, "PATCH", stage(2), { entryTags: ["Observation", "Result"], tagHints: [{ tag: "Observation", hint: "Describe what you see." }] })).status, 200);
   eq("teacher writes a Part 3 hint", (await api(t1, "PATCH", stage(3), { tagHints: [{ tag: "Limitation", hint: "What reduces your confidence?" }] })).status, 200);
   const detail = (await api(t1, "GET", base)).json;
-  check("hints are stored separately for each part", detail.parts[1].tagHints[0].hint === "Describe what you see." && detail.parts[2].tagHints[0].tag === "Limitation" && detail.parts[0].tagHints.length === 0);
+  check("hints are stored separately for each part", detail.parts[1].tagHints[0].hint === "Describe what you see." && detail.parts[2].tagHints[0].tag === "Limitation" && detail.parts[0].tagHints.length > 0);
   await api(t1, "POST", `${base}/parts/2/visibility`, { visibility: "open", override: true, reason: "test" });
   check("Part 2 hints are hidden until released", !("designTagHints" in (await api(s1, "GET", "/student/state")).json.parts[1]));
   eq("students cannot release hints", (await api(s1, "PUT", `${base}/parts/2/tag-hints/visibility`, { visible: true })).status, 401);
@@ -123,7 +123,7 @@ async function main() {
   check("hidden hints are withdrawn", !("designTagHints" in (await api(s1, "GET", "/student/state")).json.parts[1]));
 
   section("Unlocking submissions for resubmission");
-  const e1 = (await api(s1, "POST", "/student/entries", { part: 1, tag: "Hypothesis", body: "More enzyme, more foam" })).json.entry;
+  const e1 = (await api(s1, "POST", "/student/entries", { part: 1, tag: "Overall design", body: "More enzyme, more foam" })).json.entry;
   eq("student submits individual work", (await api(s1, "POST", "/student/submit-individual", { part: 1, confirm: true })).status, 200);
   eq("group submits Part 1", (await api(s1, "POST", "/student/submit", { part: 1, confirm: true })).status, 200);
   eq("work is locked after submission", (await api(s1, "PATCH", `/student/entries/${e1.id}`, { body: "edit" })).status, 403);
@@ -149,12 +149,12 @@ async function main() {
   check("a student who hasn't joined is not counted as active in the monitor", !(await api(t1, "GET", `${base}/status`)).json.groups[1].members.some((m) => m.name === "Cat Lau"));
   const s3 = actor("cat");
   const j3 = await join(s3, "Cat Lau", "3", gA);
-  check("joining with the same details goes straight to the teacher's group", j3.json?.student?.groupName === "Group B" && j3.json?.assignedByTeacher === true, JSON.stringify(j3.json));
+  check("joining with the same details goes straight to the teacher's group", j3.json?.student?.groupName === "Group 2" && j3.json?.assignedByTeacher === true, JSON.stringify(j3.json));
   eq("teacher cannot delete a student who has joined", (await api(t1, "DELETE", `${base}/students/${cat.id}`)).json?.error, "student_joined");
   await api(t1, "PATCH", `${base}/groups/${gB}`, { pin: "BETA" });
   eq("teacher adds a student to a PIN group", (await api(t1, "POST", `${base}/students`, { name: "Dev Ho", class: "4A", classNo: "4", groupId: gB })).status, 200);
   eq("a PIN group still needs its PIN", (await join(actor("dev"), "Dev Ho", "4", gA)).json?.error, "pin_required");
-  eq("the PIN lets the student in", (await join(actor("dev2"), "Dev Ho", "4", gA, "BETA")).json?.student?.groupName, "Group B");
+  eq("the PIN lets the student in", (await join(actor("dev2"), "Dev Ho", "4", gA, "BETA")).json?.student?.groupName, "Group 2");
   eq("teacher adds a student who will not come", (await api(t1, "POST", `${base}/students`, { name: "Eli Ma", class: "4A", classNo: "5", groupId: gA })).status, 200);
   d = (await api(t1, "GET", base)).json;
   const eli = d.groups[0].students.find((x) => x.name === "Eli Ma");
@@ -163,7 +163,7 @@ async function main() {
   const ben = d.groups[0].students.find((x) => x.name === "Ben Chan");
   eq("other teachers cannot move students", (await api(t2, "PATCH", `${base}/students/${ben.id}`, { groupId: gB })).status, 404);
   eq("teacher moves a student to another group", (await api(t1, "PATCH", `${base}/students/${ben.id}`, { groupId: gB })).status, 200);
-  eq("the student now works in the new group", (await api(s2, "GET", "/student/state")).json.group.name, "Group B");
+  eq("the student now works in the new group", (await api(s2, "GET", "/student/state")).json.group.name, "Group 2");
   await api(t1, "PATCH", `${base}/groups/${gA}`, { seatCap: 1 });
   eq("a full group cannot take another student", (await api(t1, "PATCH", `${base}/students/${ben.id}`, { groupId: gA })).json?.error, "group_full");
   eq("teacher removes a student from their group", (await api(t1, "PATCH", `${base}/students/${ben.id}`, { groupId: null })).status, 200);
