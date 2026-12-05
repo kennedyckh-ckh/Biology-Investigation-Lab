@@ -206,6 +206,15 @@ export function studentPart(sessionId: number, part: number, prefix = "/api/stud
   if (vis === "hidden") return null;
   const base = { part, title: partTitle(part, p.title), locked: vis !== "open" };
   if (base.locked) return base;
+  const timer = timerFor(sessionId, part, studentId);
+  // A student-started timer comes first: no instructions or guiding questions are sent until they press Start.
+  if (timer?.mode === "student" && timer.notStarted) {
+    return {
+      ...base, awaitingStart: true, timer,
+      entriesEnabled: !!num(p.entries_enabled ?? 1),
+      entryMode: p.entry_mode === "individual" ? "individual" : "group",
+    };
+  }
   const entryTags = entryTagsFor(sessionId, part);
   return {
     ...base,
@@ -222,7 +231,7 @@ export function studentPart(sessionId: number, part: number, prefix = "/api/stud
     stageSettingsEnabled: !!num(p.stage_settings_enabled ?? 1),
     hintChat: chatEnabled(sessionId, part),
     hintChatName: chatName(sessionId, part),
-    timer: timerFor(sessionId, part, studentId),
+    timer,
     ...(tagHintsVisible(sessionId, part) ? { designTagHints: tagHintsFor(sessionId, part).filter(({ tag }) => entryTags.includes(tag)) } : {}),
   };
 }

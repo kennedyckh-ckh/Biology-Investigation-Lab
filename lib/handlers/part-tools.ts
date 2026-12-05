@@ -7,7 +7,7 @@ import { extractPdfText } from "../pdf-text";
 import { passagesFromText, nudgeReply } from "../hintbot";
 import { chatEnabled, chatName, partConfig } from "../sessions";
 import { answerQuestion, answersFor, findQuestion, questionsOf } from "../questions";
-import { entriesWhere, readImage } from "../entries";
+import { deleteImageFile, entriesWhere, readImage, saveImage } from "../entries";
 import { docx, type DocBlock } from "../docx";
 import { plainText } from "../text";
 import { UPLOAD_DIR } from "../db";
@@ -177,11 +177,80 @@ route("POST", "/student/parts/:n/answers", (ctx) => {
   if (!found) throw notFound("That question is not part of this part any more.");
   if (!isAnswerable(found.question.type)) throw bad("This question does not take an answer.", "question_not_answerable");
   const { value, correct } = answerQuestion(found.question, ctx.body?.value);
+  const studentId = num(sc.student.id);
+  const old = get("SELECT image_file FROM question_responses WHERE student_id=? AND part=? AND question_key=?", studentId, part, key);
+  const oldFile = old?.image_file ? String(old.image_file) : null;
+  let imageFile: string | null = oldFile;
+  if ("image" in (ctx.body ?? {})) {
+    if (ctx.body.image === null || ctx.body.image === "") imageFile = null;
+    else imageFile = saveImage(ctx.body.image);
+  }
   run(
-    "INSERT INTO question_responses(session_id,part,student_id,question_key,value_json,correct,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(student_id,part,question_key) DO UPDATE SET value_json=excluded.value_json, correct=excluded.correct, updated_at=excluded.updated_at",
-    sid, part, num(sc.student.id), key, JSON.stringify(value), correct === null ? null : correct ? 1 : 0, now()
+    "INSERT INTO question_responses(session_id,part,student_id,question_key,value_json,correct,image_file,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(student_id,part,question_key) DO UPDATE SET value_json=excluded.value_json, correct=excluded.correct, image_file=excluded.image_file, updated_at=excluded.updated_at",
+    sid, part, studentId, key, JSON.stringify(value), correct === null ? null : correct ? 1 : 0, imageFile, now()
   );
-  return { key, value, correct, updatedAt: now() };
+  if (oldFile && oldFile !== imageFile) deleteImageFile(oldFile);
+  return { key, value, correct, hasPhoto: !!imageFile, updatedAt: now() };
+});
+
+/** The photo a student attached to one guiding-question answer. */
+route("GET", "/student/parts/:n/answers/:key/image", (ctx) => {
+  const sc = requireStudent(ctx, { allowArchived: true });
+  const part = partNo(ctx.params.n);
+  const key = decodeURIComponent(ctx.params.key);
+  const row = get("SELECT image_file FROM question_responses WHERE student_id=? AND part=? AND question_key=?", num(sc.student.id), part, key);
+  const img = row?.image_file ? readImage(String(row.image_file)) : null;
+  if (!img) throw notFound("No photo is attached to that answer.");
+  return new Response(new Uint8Array(img.data), {
+    headers: { "Content-Type": img.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=60", "Content-Disposition": "inline" },
+  });
+});
+
+/* ---------------- Teacher: review a student's answers and photos ---------------- */
+
+function teacherAnswerTarget(ctx: Ctx) {
+  const s = ownSession(ctx, ctx.params.id);
+  const part = partNo(ctx.params.part);
+  const student = get("SELECT id,name,class,class_no FROM students WHERE id=? AND session_id=?", Number(ctx.params.studentId), num(s.id));
+  if (!student) throw notFound("Student not found in this session.");
+  return { s, part, student, studentId: num(student.id) };
+}
+
+route("GET", "/teacher/sessions/:id/students/:studentId/parts/:part/answers", (ctx) => {
+  const { s, part, student, studentId } = teacherAnswerTarget(ctx);
+  const sid = num(s.id);
+  const answers = answersFor(studentId, part);
+  return {
+    student: { id: studentId, name: String(student.name), class: String(student.class), classNo: String(student.class_no) },
+    part,
+    items: questionsOf(sid, part).map((q) => {
+      const a = answers[q.key];
+      return {
+        key: q.key,
+        taskTitle: q.taskTitle,
+        text: q.question.text,
+        type: q.question.type,
+        choices: choicesOf(q.question),
+        correct: q.question.correct ?? [],
+        answer: a?.value ?? null,
+        correctAnswer: a?.correct ?? null,
+        hasPhoto: !!a?.hasPhoto,
+        updatedAt: a?.updatedAt ?? null,
+        imageUrl: a?.hasPhoto ? `/api/teacher/sessions/${sid}/students/${studentId}/parts/${part}/answers/${encodeURIComponent(q.key)}/image?v=${a?.updatedAt ?? 0}` : null,
+      };
+    }).filter((item) => item.answer !== null || item.hasPhoto),
+  };
+});
+
+route("GET", "/teacher/sessions/:id/students/:studentId/parts/:part/answers/:key/image", (ctx) => {
+  const { part, studentId } = teacherAnswerTarget(ctx);
+  const key = decodeURIComponent(ctx.params.key);
+  const row = get("SELECT image_file FROM question_responses WHERE student_id=? AND part=? AND question_key=?", studentId, part, key);
+  const img = row?.image_file ? readImage(String(row.image_file)) : null;
+  if (!img) throw notFound("No photo is attached to that answer.");
+  return new Response(new Uint8Array(img.data), {
+    headers: { "Content-Type": img.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=60", "Content-Disposition": "inline" },
+  });
 });
 
 /* ---------------- Student: ask the hint bot attached to one guiding question ---------------- */

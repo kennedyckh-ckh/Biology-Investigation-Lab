@@ -44,6 +44,8 @@ export interface PartInfo {
   submission?: Submission;
   individualSubmission?: Submission;
   entryCount?: number;
+  /** A student-started timer has not been started yet: show the timer, not the instructions or questions. */
+  awaitingStart?: boolean;
   /** Optional time limit the teacher set for this part. */
   timer?: StudentTimer | null;
 }

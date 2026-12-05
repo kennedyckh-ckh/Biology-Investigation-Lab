@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS question_responses(
   question_key TEXT NOT NULL,
   value_json TEXT NOT NULL DEFAULT 'null',
   correct INTEGER,
+  image_file TEXT,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY(student_id, part, question_key)
 );
@@ -466,6 +467,8 @@ function migrate(db: DB) {
   // Stable question IDs, answer keys and the optional per-question hint bot.
   if (!qCols.has("qid")) db.exec("ALTER TABLE session_questions ADD COLUMN qid TEXT NOT NULL DEFAULT ''");
   if (!qCols.has("correct_json")) db.exec("ALTER TABLE session_questions ADD COLUMN correct_json TEXT NOT NULL DEFAULT '[]'");
+  const responseCols = new Set(db.prepare("PRAGMA table_info(question_responses)").all().map((c) => String(c.name)));
+  if (!responseCols.has("image_file")) db.exec("ALTER TABLE question_responses ADD COLUMN image_file TEXT");
   const chatCols = new Set(db.prepare("PRAGMA table_info(part_chat)").all().map((c) => String(c.name)));
   if (!chatCols.has("bot_name")) db.exec("ALTER TABLE part_chat ADD COLUMN bot_name TEXT NOT NULL DEFAULT ''");
 }

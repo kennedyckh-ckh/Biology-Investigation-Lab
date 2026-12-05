@@ -59,17 +59,18 @@ export function answerQuestion(q: GuidingQuestion, raw: unknown): { value: numbe
   return { value, correct };
 }
 
-export interface StoredAnswer { value: unknown; correct: boolean | null; updatedAt: number }
+export interface StoredAnswer { value: unknown; correct: boolean | null; updatedAt: number; hasPhoto: boolean }
 
 export function answersFor(studentId: number, part: number): Record<string, StoredAnswer> {
   const out: Record<string, StoredAnswer> = {};
-  for (const row of all("SELECT question_key,value_json,correct,updated_at FROM question_responses WHERE student_id=? AND part=?", studentId, part)) {
+  for (const row of all("SELECT question_key,value_json,correct,image_file,updated_at FROM question_responses WHERE student_id=? AND part=?", studentId, part)) {
     let value: unknown = null;
     try { value = JSON.parse(String(row.value_json)); } catch { value = null; }
     out[String(row.question_key)] = {
       value,
       correct: row.correct === null || row.correct === undefined ? null : !!num(row.correct),
       updatedAt: num(row.updated_at),
+      hasPhoto: !!row.image_file,
     };
   }
   return out;
@@ -80,14 +81,12 @@ export function scoreFor(studentId: number, sessionId: number, part: number): { 
   const qs = questionsOf(sessionId, part).filter((q) => isGraded(q.question.type) && (q.question.correct?.length ?? 0) > 0);
   const answers = answersFor(studentId, part);
   let correct = 0;
-  let answered = 0;
   for (const q of qs) {
     const a = answers[q.key];
     if (!a) continue;
-    answered += 1;
     if (a.correct) correct += 1;
   }
-  return { answered, graded: qs.length, correct };
+  return { answered: Object.keys(answers).length, graded: qs.length, correct };
 }
 
 /** Scores for every part, used by the teacher monitor. */

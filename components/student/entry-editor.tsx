@@ -39,7 +39,7 @@ interface Draft {
   ts: number;
 }
 
-async function prepareImage(file: File): Promise<string> {
+export async function prepareImage(file: File): Promise<string> {
   if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) throw new Error("Please choose a PNG, JPEG or WebP picture.");
   const url: string = await new Promise((res, rej) => {
     const r = new FileReader();

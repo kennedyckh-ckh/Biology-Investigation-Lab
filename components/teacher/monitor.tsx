@@ -55,6 +55,41 @@ function IndividualReview({ sessionId, target, archived, onClose, onChanged }: {
   );
 }
 
+function AnswersReview({ sessionId, target, onClose }: {
+  sessionId: number; target: { studentId: number; part: number; name: string }; onClose: () => void;
+}) {
+  const { data, error, refresh } = usePoll<{
+    student: { name: string; class: string; classNo: string };
+    part: number;
+    items: { key: string; taskTitle: string; text: string; type: string; choices: string[]; correct: number[]; answer: unknown; correctAnswer: boolean | null; hasPhoto: boolean; imageUrl: string | null }[];
+  }>(`/teacher/sessions/${sessionId}/students/${target.studentId}/parts/${target.part}/answers`, 0);
+  const label = (value: unknown, type: string, choices: string[]) => {
+    if (Array.isArray(value)) return value.map((i) => choices[Number(i)]).join(", ");
+    if (type === "tf" || type === "mc") return choices[Number(value)] ?? String(value);
+    return String(value);
+  };
+  return (
+    <Modal title={`${target.name}: Part ${target.part} answers`} onClose={onClose} wide>
+      {error && <ErrorBox message={error.message} onRetry={refresh} />}
+      {!data && !error && <Spinner />}
+      {data && data.items.length === 0 && <p className="text-sm text-slate-600">No guiding-question answers or photos yet.</p>}
+      {data && data.items.length > 0 && <div className="max-h-[62vh] space-y-3 overflow-y-auto pr-1">
+        {data.items.map((item) => <article key={item.key} className="rounded-lg border border-slate-200 p-3">
+          {item.taskTitle && <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">{item.taskTitle}</p>}
+          <p className="text-sm font-semibold text-slate-900">{item.text}</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-slate-700">{item.answer === null ? <span className="text-slate-500">No answer</span> : label(item.answer, item.type, item.choices)}</p>
+          {item.correct.length > 0 && <p className="mt-1 text-xs text-slate-600">Answer key: {item.correct.map((i) => item.choices[i] ?? (item.type === "tf" ? (i === 0 ? "True" : "False") : "")).join(", ")}</p>}
+          {item.correctAnswer !== null && <p className="mt-1 text-xs"><span className={`badge ${item.correctAnswer ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>{item.correctAnswer ? "✓ Correct" : "Not yet"}</span></p>}
+          {item.hasPhoto && item.imageUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={item.imageUrl} alt="Photo attached to this answer" className="mt-2 max-h-72 w-auto max-w-full rounded-lg border border-slate-200 object-contain" />
+          )}
+        </article>)}
+      </div>}
+    </Modal>
+  );
+}
+
 export function Monitor({ session, onRead, onSessionChanged }: { session: SessionDetail; onRead: (groupId: number, part: number) => void; onSessionChanged: () => void }) {
   const toast = useToast();
   const { data, error, loading, refresh } = usePoll<StatusResp>(`/teacher/sessions/${session.id}/status`, 4000);
@@ -62,6 +97,7 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [individual, setIndividual] = useState<{ studentId: number; part: number; name: string } | null>(null);
+  const [answersView, setAnswersView] = useState<{ studentId: number; part: number; name: string } | null>(null);
   const archived = session.status === "archived";
   // How far this computer's clock is from the server's, so the timer matches what students see.
   const offset = useRef(0);
@@ -289,6 +325,9 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
                                       Quiz {m.scores[p.part - 1].correct}/{m.scores[p.part - 1].graded}
                                     </span>
                                   )}
+                                  {!!m.scores?.[p.part - 1]?.answered && (
+                                    <button className="text-blue-800 underline" onClick={() => setAnswersView({ studentId: m.id, part: p.part, name: m.name })}>Answers</button>
+                                  )}
                                   {studentStarted && (() => {
                                     const st2 = m.timers?.[p.part - 1];
                                     if (!st2) return null;
@@ -317,6 +356,7 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
         </div>
       </section>
       {individual && <IndividualReview sessionId={session.id} target={individual} archived={archived} onClose={() => setIndividual(null)} onChanged={refresh} />}
+      {answersView && <AnswersReview sessionId={session.id} target={answersView} onClose={() => setAnswersView(null)} />}
 
       {data.recovery.length > 0 && (
         <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4">

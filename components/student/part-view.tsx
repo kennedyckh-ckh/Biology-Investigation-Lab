@@ -9,7 +9,7 @@ import { plainText } from "@/lib/text";
 import { useServerNow } from "@/lib/client/clock";
 import { sendActivity } from "@/lib/client/activity";
 import { TimerBanner } from "@/components/timer-banner";
-import { EntryEditor, draftStorage } from "./entry-editor";
+import { EntryEditor, draftStorage, prepareImage } from "./entry-editor";
 import { HintChat } from "./hint-chat";
 import type { Entry, PartInfo, SaveStatus, Submission } from "./types";
 
@@ -18,14 +18,14 @@ interface EntriesResp {
   editing: { studentId: number; name: string; entryId: number }[];
   submission: Submission;
   individualSubmission: Submission;
-  answers?: Record<string, { value: unknown; correct: boolean | null; updatedAt: number }>;
+  answers?: Record<string, { value: unknown; correct: boolean | null; hasPhoto?: boolean; updatedAt: number }>;
 }
 
 export interface QaRuntime {
   part: number;
-  answers: Record<string, { value: unknown; correct: boolean | null }>;
+  answers: Record<string, { value: unknown; correct: boolean | null; hasPhoto?: boolean; updatedAt?: number }>;
   readOnly: boolean;
-  onAnswer: (key: string, value: unknown) => void;
+  onAnswer: (key: string, value: unknown, image?: string | null) => Promise<boolean>;
   hintKeys: string[];
   botName: string;
 }
@@ -50,6 +50,64 @@ function AnswerFeedback({ answer }: { answer?: { correct: boolean | null } }) {
   return <span className="badge bg-slate-100 text-slate-600" role="status">Saved</span>;
 }
 
+function QuestionPhoto({ qkey, qa, answer, value }: {
+  qkey: string; qa: QaRuntime; answer?: { hasPhoto?: boolean; updatedAt?: number };
+  value: unknown;
+}) {
+  const [preview, setPreview] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const readOnly = qa.readOnly;
+  const hasPhoto = !!answer?.hasPhoto || !!preview;
+  const hasValue = !(value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0));
+
+  async function pick(file: File | undefined) {
+    if (!file) return;
+    setError("");
+    setBusy(true);
+    try {
+      const url = await prepareImage(file);
+      if (await qa.onAnswer(qkey, value, url)) setPreview(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : (e as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setError("");
+    setBusy(true);
+    try {
+      if (await qa.onAnswer(qkey, value, null)) setPreview(null);
+    } catch (e) {
+      setError((e as ApiError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const src = preview ?? (answer?.hasPhoto ? `/api/student/parts/${qa.part}/answers/${encodeURIComponent(qkey)}/image?v=${answer.updatedAt ?? 0}` : null);
+
+  return <div className="mt-2 space-y-1.5">
+    {src && (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={src} alt="Photo attached to this answer" className="max-h-56 w-auto max-w-full rounded-lg border border-blue-200 bg-white object-contain" />
+    )}
+    <div className="flex flex-wrap items-center gap-2">
+      <label className={`btn-ghost btn-sm ${readOnly || busy || !hasValue ? "cursor-not-allowed opacity-55" : "cursor-pointer"}`}>
+        📷 {hasPhoto ? "Replace photo" : "Attach a photo"}
+        <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={readOnly || busy || !hasValue}
+          onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+      </label>
+      {hasPhoto && !readOnly && <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={busy} onClick={remove}>Remove photo</button>}
+      {busy && <span className="text-xs text-slate-600" role="status">Saving photo…</span>}
+      {!hasValue && !hasPhoto && <span className="text-xs text-slate-500">Answer the question first, then you can attach a photo.</span>}
+    </div>
+    {error && <p className="text-xs text-rose-700" role="alert">{error}</p>}
+  </div>;
+}
+
 function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: QaRuntime }) {
   const key = q.key;
   const answer = key ? qa.answers[key] : undefined;
@@ -71,6 +129,7 @@ function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: 
           onClick={() => save(short.trim())}>Save answer</button>
         <AnswerFeedback answer={answer} />
       </div>
+      <QuestionPhoto qkey={key} qa={qa} answer={answer} value={short.trim()} />
       {hint}
     </div>;
   }
@@ -90,6 +149,7 @@ function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: 
         ))}
       </fieldset>
       <AnswerFeedback answer={answer} />
+      <QuestionPhoto qkey={key} qa={qa} answer={answer} value={selected} />
       {hint}
     </div>;
   }
@@ -106,6 +166,7 @@ function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: 
       ))}
     </fieldset>
     <AnswerFeedback answer={answer} />
+    <QuestionPhoto qkey={key} qa={qa} answer={answer} value={value} />
     {hint}
   </div>;
 }
@@ -348,12 +409,16 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
 
   // Guiding-question answers save on every change and come back marked when the teacher set an answer key.
   const answers = data?.answers ?? {};
-  const onAnswer = useCallback(async (key: string, value: unknown) => {
+  const onAnswer = useCallback(async (key: string, value: unknown, image?: string | null) => {
     try {
-      const r = await api<{ key: string; value: unknown; correct: boolean | null; updatedAt: number }>("POST", `/student/parts/${info.part}/answers`, { key, value });
-      setData((cur) => cur ? { ...cur, answers: { ...(cur.answers ?? {}), [r.key]: { value: r.value, correct: r.correct, updatedAt: r.updatedAt } } } : cur);
+      const body: Record<string, unknown> = { key, value };
+      if (image !== undefined) body.image = image;
+      const r = await api<{ key: string; value: unknown; correct: boolean | null; hasPhoto: boolean; updatedAt: number }>("POST", `/student/parts/${info.part}/answers`, body);
+      setData((cur) => cur ? { ...cur, answers: { ...(cur.answers ?? {}), [r.key]: { value: r.value, correct: r.correct, hasPhoto: r.hasPhoto, updatedAt: r.updatedAt } } } : cur);
+      return true;
     } catch (e) {
       toast((e as ApiError).message, "err");
+      return false;
     }
   }, [info.part, setData, toast]);
 
@@ -418,13 +483,35 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
 
   if (info.locked) return <StudentPartInstructions info={info} />;
 
+  // A student-started timer is the first thing they see. The instructions and questions stay hidden until Start.
+  if (info.awaitingStart) return (
+    <div className="space-y-5">
+      <section className="card">
+        <WorkspaceHeading icon={partIcon(info.part)}>{info.title}</WorkspaceHeading>
+        <p className="mt-2 text-sm text-slate-700">
+          Your timer comes first. The instructions and guiding questions will appear as soon as you press <b>Start</b>.
+        </p>
+      </section>
+      {timer && <StartTimerCard minutes={Math.round((timer.durationMs ?? 0) / 60000)} enforce={timer.enforce} busy={startBusy} onStart={() => setConfirmStart(true)} />}
+      {confirmStart && timer && (
+        <Modal title={`Start your ${Math.round((timer.durationMs ?? 0) / 60000)}-minute timer?`} onClose={() => { if (!startBusy) setConfirmStart(false); }}>
+          <p className="text-sm text-slate-700">The countdown can’t be paused once it starts, even if you leave this page.{timer.enforce ? " When it reaches zero, editing and answering close for this part." : ""}</p>
+          <div className="mt-5 flex justify-end gap-2">
+            <button className="btn-ghost" disabled={startBusy} onClick={() => setConfirmStart(false)}>Not yet</button>
+            <button className="btn-primary" disabled={startBusy} onClick={startTimer}>{startBusy ? "Starting…" : "Start my timer"}</button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+
   const newKey = () => `new-${Math.random().toString(36).slice(2, 10)}`;
   const entryCount = (data?.entries.length ?? 0) + drafts.filter((d) => d.entry === null).length;
   const qa: QaRuntime = {
     part: info.part,
     answers,
     readOnly,
-    onAnswer: (key, value) => { void onAnswer(key, value); },
+    onAnswer: (key, value, image) => onAnswer(key, value, image),
     hintKeys: info.questionHintKeys ?? [],
     botName: info.hintChatName || "the hint helper",
   };
@@ -613,8 +700,8 @@ function StartTimerCard({ minutes, enforce, busy, onStart }: { minutes: number; 
           <p className="flex items-center gap-2 text-sm font-semibold text-blue-950"><span aria-hidden="true">⏱</span> You have {minutes} minute{minutes === 1 ? "" : "s"} for this part</p>
           <p className="mt-1 text-xs text-blue-900">
             {enforce
-              ? "Press Start when you’re ready to begin. You can read the instructions first, but writing opens only after you start. Editing and submitting close when your time is up."
-              : "Press Start when you’re ready. The countdown is a guide and does not stop you from working."}
+              ? "Press Start when you’re ready to begin. The instructions and guiding questions appear after you start. Editing and submitting close when your time is up."
+              : "Press Start when you’re ready. The instructions and questions appear after you start; the countdown is a guide and does not stop you from working."}
           </p>
         </div>
         <button className="btn-primary" disabled={busy} onClick={onStart}>Start my timer</button>

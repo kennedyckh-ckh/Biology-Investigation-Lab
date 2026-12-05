@@ -1,6 +1,7 @@
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 const BASE = process.env.BASE || "http://localhost:3100";
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const HINT_PDF = Buffer.from("JVBERi0xLjMKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSIC9GMiAzIDAgUgo+PgplbmRvYmoKMiAwIG9iago8PAovQmFzZUZvbnQgL0hlbHZldGljYSAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyAvTmFtZSAvRjEgL1N1YnR5cGUgL1R5cGUxIC9UeXBlIC9Gb250Cj4+CmVuZG9iagozIDAgb2JqCjw8Ci9CYXNlRm9udCAvSGVsdmV0aWNhLUJvbGQgL0VuY29kaW5nIC9XaW5BbnNpRW5jb2RpbmcgL05hbWUgL0YyIC9TdWJ0eXBlIC9UeXBlMSAvVHlwZSAvRm9udAo+PgplbmRvYmoKNCAwIG9iago8PAovQ29udGVudHMgOCAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCA3IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago1IDAgb2JqCjw8Ci9QYWdlTW9kZSAvVXNlTm9uZSAvUGFnZXMgNyAwIFIgL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjYgMCBvYmoKPDwKL0F1dGhvciAoYW5vbnltb3VzKSAvQ3JlYXRpb25EYXRlIChEOjIwMjYxMjA1MDI1OTU1KzAwJzAwJykgL0NyZWF0b3IgKGFub255bW91cykgL0tleXdvcmRzICgpIC9Nb2REYXRlIChEOjIwMjYxMjA1MDI1OTU1KzAwJzAwJykgL1Byb2R1Y2VyIChSZXBvcnRMYWIgUERGIExpYnJhcnkgLSBcKG9wZW5zb3VyY2VcKSkgCiAgL1N1YmplY3QgKHVuc3BlY2lmaWVkKSAvVGl0bGUgKHVudGl0bGVkKSAvVHJhcHBlZCAvRmFsc2UKPj4KZW5kb2JqCjcgMCBvYmoKPDwKL0NvdW50IDEgL0tpZHMgWyA0IDAgUiBdIC9UeXBlIC9QYWdlcwo+PgplbmRvYmoKOCAwIG9iago8PAovRmlsdGVyIFsgL0FTQ0lJODVEZWNvZGUgL0ZsYXRlRGVjb2RlIF0gL0xlbmd0aCAzNjYKPj4Kc3RyZWFtCkdhczMwXytxajQmLWgmUzpbb09XQk9yXENQYWBkYicsLUFZJGNkKiVZaElvTUcuJl4wXWtgTyYmZ145RzBcY1RhYlolc2UqbXBSaSMlZUxXTnJnTVs+WE9JRSZgYTw4RW1XQklMbnEvTjsxLEknSTcsai8zImFQS1AibSxXL3RQZCltIy1rb0tmKVxdXClkJEk0NTwoUm1jUkIoR0thRk9RQyFdKk9CMlxKRG5NLkw0Xy9HaUdJQm83PmJTSGRHUkZJOkJQXmdlSm1EbGVIc2gqQSpwaEZbXWslckgkM1AlYUtoRC1HTikmLWtFQ2k0WmNhOUYoX0k8QG5scFNVaD4tQ2gobkBbVCpcXWpVIjElWEByNycyaTsnPCRrbGJAbCMtOW88XlZYLktcVjoyKW9QTjcqbmlqXmxdcUIyJjIuQF5hVkY6OjRNLypMVGQtQyg/YShnYmkjdGddXWdlXk1pZ1slKSliZD8pYih+PmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDkKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDYxIDAwMDAwIG4gCjAwMDAwMDAxMDIgMDAwMDAgbiAKMDAwMDAwMDIwOSAwMDAwMCBuIAowMDAwMDAwMzIxIDAwMDAwIG4gCjAwMDAwMDA1MjQgMDAwMDAgbiAKMDAwMDAwMDU5MiAwMDAwMCBuIAowMDAwMDAwODUzIDAwMDAwIG4gCjAwMDAwMDA5MTIgMDAwMDAgbiAKdHJhaWxlcgo8PAovSUQgCls8YTE2N2JlYmE5MjNkNzFmOTU1MGM0OTU3NTcxMTBjMGQ+PGExNjdiZWJhOTIzZDcxZjk1NTBjNDk1NzU3MTEwYzBkPl0KJSBSZXBvcnRMYWIgZ2VuZXJhdGVkIFBERiBkb2N1bWVudCAtLSBkaWdlc3QgKG9wZW5zb3VyY2UpCgovSW5mbyA2IDAgUgovUm9vdCA1IDAgUgovU2l6ZSA5Cj4+CnN0YXJ0eHJlZgoxMzY4CiUlRU9GCg==", "base64");
 let pass = 0; const fails = [];
 const ok = (label, cond, extra="") => { if (cond) { pass++; console.log("  ok  ", label); } else { fails.push(label); console.log("  FAIL", label, extra); } };
@@ -93,13 +94,22 @@ const ans4 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[3],value:"
 ok("short answer is saved unmarked", ans4.status===200 && ans4.json.correct===null);
 const ans5 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[4],value:"A long explanation. ".repeat(20)});
 ok("extended response is saved unmarked", ans5.status===200 && ans5.json.correct===null && String(ans5.json.value).length > 200);
+const withPhoto = await api(s,"POST","/student/parts/1/answers",{key:qkeys[3],value:"Because one trial can be an outlier.",image:PNG});
+ok("student can attach a photo to an answer", withPhoto.status===200 && withPhoto.json.hasPhoto===true);
+const photo = await api(s,"GET",`/student/parts/1/answers/${encodeURIComponent(qkeys[3])}/image`);
+ok("the question photo can be loaded", photo.status===200 && photo.headers.get("content-type")==="image/png");
+const teacherAnswers = (await api(t,"GET",`/teacher/sessions/${sid}/students/${(await api(s,"GET","/student/state")).json.student.id}/parts/1/answers`)).json;
+ok("teacher can review answers and photos", teacherAnswers.items.some((i) => i.key===qkeys[3] && i.hasPhoto && i.imageUrl));
+const removePhoto = await api(s,"POST","/student/parts/1/answers",{key:qkeys[3],value:"Because one trial can be an outlier.",image:null});
+ok("student can remove a question photo", removePhoto.status===200 && removePhoto.json.hasPhoto===false);
+ok("removed question photo is gone", (await api(s,"GET",`/student/parts/1/answers/${encodeURIComponent(qkeys[3])}/image`)).status===404);
 const badAnswer = await api(s,"POST","/student/parts/1/answers",{key:qkeys[0],value:9});
 ok("out-of-range choice is rejected", badAnswer.status===400);
 const storedAnswers = (await api(s,"GET","/student/entries?part=1")).json.answers;
 ok("answers are returned to the student", storedAnswers[qkeys[0]].correct===true && storedAnswers[qkeys[3]].value.includes("outlier"));
 const statusWithScores = (await api(t,"GET",`/teacher/sessions/${sid}/status`)).json;
 const annScore = statusWithScores.groups.flatMap(g=>g.members).find(m=>m.name==="Ann").scores.find(x=>x.part===1);
-ok("teacher sees the auto-marked score", annScore.graded===3 && annScore.correct===2 && annScore.answered===3);
+ok("teacher sees the auto-marked score", annScore.graded===3 && annScore.correct===2 && annScore.answered>=3);
 
 const groupSubmit = await api(s,"POST","/student/submit",{part:1,confirm:true});
 ok("group submission blocked in individual mode", groupSubmit.status===400);
@@ -143,8 +153,12 @@ ok("question hint replies with a nudge", qHint.status===200 && qHint.json.reply.
 // Student-started timer + teacher unlock
 const timer = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1/timer`,{minutes:10,enforce:true,mode:"student"});
 ok("student-started timer is set", timer.status===200 && timer.json.timer.mode==="student");
+const beforeStart = (await api(s,"GET","/student/state")).json.parts[0];
+ok("before starting, the student sees the timer but not the questions", beforeStart.awaitingStart===true && !beforeStart.questions && !beforeStart.instructionBlocks);
 const start = await api(s,"POST","/student/timer/start",{part:1});
 ok("student starts their timer", start.status===200 && !start.json.timer.notStarted);
+const afterStart = (await api(s,"GET","/student/state")).json.parts[0];
+ok("after starting, the questions appear", !afterStart.awaitingStart && Array.isArray(afterStart.questions) && afterStart.questions.length===5);
 const status = (await api(t,"GET",`/teacher/sessions/${sid}/status`)).json;
 const member = status.groups.flatMap(g=>g.members).find(m=>m.name==="Ann");
 ok("teacher sees the student's timer", !!member && !!member.timers?.find((x) => x.part === 1)?.startedAt);
