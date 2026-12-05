@@ -1,0 +1,41 @@
+{
+  "name": "scientific-investigations",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "NODE_ENV=production next start",
+    "lint": "eslint",
+    "test:api": "node scripts/test-api.mjs",
+    "test:ai": "node scripts/test-ai.mjs",
+    "test:teacher-controls": "node scripts/test-teacher-controls.mjs",
+    "test:unit": "tsx scripts/test-ai-unit.ts",
+    "test:api-budget": "tsx scripts/test-api-budget.ts",
+    "test:reaction-ranking": "tsx scripts/test-reaction-ranking.ts",
+    "seed:demo": "node scripts/seed-demo.mjs",
+    "test:educator-template": "node scripts/test-educator-template.mjs",
+    "test:new-features": "node scripts/test-new-features.mjs",
+    "test:ai-use-timer": "node scripts/test-ai-use-timer.mjs"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "next": "15.5.29"
+  },
+  "devDependencies": {
+    "typescript": "^5",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@tailwindcss/postcss": "^4",
+    "tailwindcss": "^4",
+    "eslint": "^9",
+    "eslint-config-next": "15.5.29",
+    "@eslint/eslintrc": "^3",
+    "tsx": "^4"
+  }
+}

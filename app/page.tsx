@@ -84,11 +84,17 @@ export default function Home() {
   return (
     <>
       <header className="platform-masthead cover-masthead">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-5 px-5 py-3.5 sm:px-8">
-          <BrandLogo className="w-48 rounded-md bg-white px-2 py-0.5 sm:w-58" priority />
-          <p className="hidden items-center gap-2 text-xs font-semibold tracking-[0.14em] text-blue-100/90 uppercase sm:flex">
-            <span className="cover-live-dot" aria-hidden="true" />
-            Collaborative science inquiry platform
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-8">
+          <div className="cover-masthead-lockup flex shrink-0 items-center gap-2 rounded-xl">
+            {/* The HKU logo uses dark lettering, so both logos sit together on a light panel. */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-6 w-auto sm:h-7" width={467} height={105} />
+            <span className="h-6 w-px shrink-0 bg-slate-300" aria-hidden="true" />
+            <BrandLogo className="w-28 sm:w-36" priority />
+          </div>
+          <p className="hidden items-center gap-2 text-xs font-semibold tracking-[0.12em] text-blue-100/90 uppercase sm:flex">
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-teal-300/15 text-teal-200" aria-hidden="true"><WorkspaceIcon name="enact" className="h-3.5 w-3.5" /></span>
+            Biology inquiry workspace
           </p>
         </div>
       </header>
@@ -105,20 +111,7 @@ export default function Home() {
 
           <div className="relative mx-auto grid max-w-6xl items-center gap-x-16 gap-y-10 px-4 pt-10 pb-12 sm:px-8 sm:pt-14 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,0.96fr)] lg:pt-16 lg:pb-20">
             <div className="min-w-0">
-              <div className="cover-partner mb-6 inline-flex items-center">
-                {/* The logo has dark lettering, so it sits on a light panel to stay readable on the dark cover. */}
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-8 w-auto sm:h-9" width={467} height={105} />
-              </div>
-
-              <p className="cover-eyebrow">
-                <span className="cover-eyebrow-mark" aria-hidden="true">
-                  <WorkspaceIcon name="enact" />
-                </span>
-                Biology inquiry workspace
-              </p>
-
-              <h1 className="cover-title mt-5 text-[clamp(1.8rem,8.4vw,4.15rem)] leading-[1.06] font-black tracking-tight text-white">
+              <h1 className="cover-title mt-1 text-[clamp(1.8rem,8.4vw,4.15rem)] leading-[1.06] font-black tracking-tight text-white">
                 <span className="block">Scientific</span>
                 <span className="cover-title-accent block">Investigations</span>
               </h1>
