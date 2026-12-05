@@ -137,19 +137,6 @@ export default function Home() {
             <div className="w-full min-w-0 lg:justify-self-end">
               {access}
             </div>
-
-            {/* Institutional marks sit together in the bottom-right corner of the cover, at a clearly larger size. */}
-            <div className="flex justify-end lg:col-span-2">
-              <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
-                <span className="cover-logo-chip">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-9 w-auto sm:h-11" width={467} height={105} />
-                </span>
-                <span className="cover-logo-chip">
-                  <BrandLogo className="h-9 w-auto sm:h-11" priority />
-                </span>
-              </div>
-            </div>
           </div>
 
           <div className="cover-ribbon" aria-hidden="true" />
@@ -157,7 +144,16 @@ export default function Home() {
       </main>
 
       <footer className="border-t border-slate-200 bg-white">
-        <p className="mx-auto max-w-6xl px-4 py-5 text-xs text-slate-500 sm:px-8">Innovations in Biology Investigations · Scientific Investigations platform</p>
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-4 px-4 py-5 sm:px-8">
+          <p className="text-xs text-slate-500">Innovations in Biology Investigations · Scientific Investigations platform</p>
+          {/* On the white footer the marks need no chip, and sit together in the bottom-right corner. */}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-3 sm:gap-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-9 w-auto sm:h-11" width={467} height={105} />
+            <span className="h-8 w-px bg-slate-200 sm:h-10" aria-hidden="true" />
+            <BrandLogo className="h-9 w-auto sm:h-11" priority />
+          </div>
+        </div>
       </footer>
     </>
   );
