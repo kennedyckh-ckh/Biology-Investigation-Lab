@@ -8,6 +8,7 @@ interface ResultAnswer {
   text: string;
   type: "text" | "short" | "long" | "photo" | "mc" | "checkbox" | "tf";
   taskTitle: string;
+  criterion?: string;
   choices: string[];
   answer: unknown;
   correct: boolean | null;
@@ -44,8 +45,9 @@ export function MyResults() {
 
   return (
     <div className="space-y-5">
-      <div className="rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
-        These are your own answers and the marks for questions with an answer key. Your teacher has made this page visible to you.
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 p-4 text-sm text-blue-900">
+        <span>These are your own answers and the marks for questions with an answer key. Your teacher has made this page visible to you.</span>
+        <a className="btn-ghost btn-sm" href="/api/student/download-answers.docx?part=all" download>⬇ My answers (Word)</a>
       </div>
       {data.parts.map((p) => {
         const graded = p.score.graded > 0;
@@ -59,6 +61,7 @@ export function MyResults() {
           <div className="space-y-2">
             {p.questions.map((q) => <article key={q.key} className="card space-y-1.5">
               {q.taskTitle && <p className="text-[11px] font-semibold tracking-wide text-slate-500 uppercase">{q.taskTitle}</p>}
+              {q.criterion && <span className="inline-block rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-violet-800 uppercase">{q.criterion}</span>}
               <p className="text-sm font-semibold text-slate-900">{q.text}</p>
               {q.hasPhoto && q.imageUrl && (
                 // eslint-disable-next-line @next/next/no-img-element

@@ -44,7 +44,7 @@ ok("Part 3 starts with Limitation, Error, Improvement", detail.parts[2].entryTag
 const save = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{
   title:"Team Design Lab", entryMode:"individual", instructions:"Design it.",
   questions:[
-    {text:"Which one is the control variable?",type:"mc",options:["Water volume","Towel type","Time"],correct:[0]},
+    {text:"Which one is the control variable?",type:"mc",options:["Water volume","Towel type","Time"],correct:[0],criterion:"Criterion B1"},
     {text:"A control variable is kept the same.",type:"tf",correct:[0]},
     {text:"Which are measured in grams?",type:"checkbox",options:["Mass of water","Time","Volume"],correct:[0]},
     {text:"Say why you repeat the trial.",type:"short",allowPhoto:true},
@@ -58,6 +58,7 @@ const d2 = save.json.parts[0];
 ok("custom part title returned", d2.title === "Team Design Lab");
 ok("individual mode returned", d2.entryMode === "individual");
 ok("MC question keeps options", d2.questions[0].type==="mc" && d2.questions[0].options.length===3);
+ok("question keeps its criterion tag", d2.questions[0].criterion==="Criterion B1");
 ok("TF question kept", d2.questions[1].type==="tf");
 const savedQs = d2.questions;
 ok("checkbox question keeps choices and key", savedQs[2].type==="checkbox" && savedQs[2].correct?.[0]===0);
@@ -78,6 +79,7 @@ const state = (await api(s,"GET","/student/state")).json;
 ok("student sees custom title", state.parts[0].title==="Team Design Lab");
 ok("student sees individual mode", state.parts[0].entryMode==="individual");
 ok("student sees question formats", state.parts[0].questions[0].type==="mc");
+ok("student sees the criterion tag", state.parts[0].questions[0].criterion==="Criterion B1");
 ok("Part 1 starter hints are visible", state.parts[0].designTagHints?.length === 8);
 ok("photo-only question reaches the student", state.parts[0].questions[5].type==="photo");
 await api(s,"POST","/student/entries",{part:1,tag:"Overall design",body:"Ann's private aim"});
@@ -104,6 +106,7 @@ const photo = await api(s,"GET",`/student/parts/1/answers/${encodeURIComponent(q
 ok("the question photo can be loaded", photo.status===200 && photo.headers.get("content-type")==="image/png");
 const teacherAnswers = (await api(t,"GET",`/teacher/sessions/${sid}/students/${(await api(s,"GET","/student/state")).json.student.id}/parts/1/answers`)).json;
 ok("teacher can review answers and photos", teacherAnswers.items.some((i) => i.key===qkeys[3] && i.hasPhoto && i.imageUrl));
+ok("teacher answers show the criterion tag", teacherAnswers.items.some((i) => i.key===qkeys[0] && i.criterion==="Criterion B1"));
 const photoOnly = await api(s,"POST","/student/parts/1/answers",{key:qkeys[5],value:"",image:PNG});
 ok("photo-only question accepts a photo", photoOnly.status===200 && photoOnly.json.hasPhoto===true);
 const photoRequired = await api(s,"POST","/student/parts/1/answers",{key:qkeys[5],value:""});
@@ -170,6 +173,11 @@ const doc = files["word/document.xml"].toString();
 ok("Word document contains the student's work", doc.includes("Ann&apos;s private aim") || doc.includes("Ann's private aim"));
 ok("Word document has a title", doc.includes("Custom parts test"));
 
+const answersDoc = await api(s,"GET","/student/download-answers.docx?part=1");
+const answerFiles = answersDoc.status===200 ? unzip(answersDoc.buf) : {};
+const answerXml = answerFiles["word/document.xml"]?.toString() ?? "";
+ok("student can download their question answers as Word", answersDoc.status===200 && answerXml.includes("Which one is the control variable?") && answerXml.includes("Water volume") && answerXml.includes("Criterion B1"));
+
 const teacherDoc = await api(t,"GET",`/teacher/sessions/${sid}/export-instructions.docx`);
 const teacherFiles = teacherDoc.status===200 ? unzip(teacherDoc.buf) : {};
 const teacherXml = teacherFiles["word/document.xml"]?.toString() ?? "";
@@ -190,6 +198,7 @@ const importedDetail = (await api(t,"GET",`/teacher/sessions/${importedSession.i
 ok("import restores the custom part name", importedDetail.parts[0].title==="Team Design Lab");
 ok("import restores the task block", importedDetail.parts[0].instructionBlocks.length===1 && importedDetail.parts[0].instructionBlocks[0].title==="Plan");
 ok("import restores question formats and keys", importedDetail.parts[0].questions[0].type==="mc" && importedDetail.parts[0].questions[0].correct?.[0]===0 && importedDetail.parts[0].questions[1].type==="tf");
+ok("import restores the criterion tag", importedDetail.parts[0].questions[0].criterion==="Criterion B1");
 ok("import restores the extended response", importedDetail.parts[0].questions[4].type==="long");
 ok("import restores the photo-only question", importedDetail.parts[0].questions[5].type==="photo");
 ok("import keeps the photo opt-in", importedDetail.parts[0].questions[3].allowPhoto===true);

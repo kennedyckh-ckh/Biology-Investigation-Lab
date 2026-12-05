@@ -251,6 +251,7 @@ route("GET", "/teacher/sessions/:id/students/:studentId/parts/:part/answers", (c
         taskTitle: q.taskTitle,
         text: q.question.text,
         type: q.question.type,
+        criterion: q.question.criterion ?? "",
         choices: choicesOf(q.question),
         correct: q.question.correct ?? [],
         answer: a?.value ?? null,
@@ -430,6 +431,7 @@ route("GET", "/student/download.docx", (ctx) => {
 function questionBlocks(q: GuidingQuestion, number: number): DocBlock[] {
   const format = QUESTION_TYPES.find((t) => t.value === q.type)?.label ?? "Open question";
   const out: DocBlock[] = [{ kind: "paragraph", text: `${number}. ${q.text}` }];
+  if (q.criterion) out.push({ kind: "meta", text: `Tag: ${q.criterion}` });
   const choices = choicesOf(q);
   if (choices.length) {
     out.push({
@@ -443,6 +445,67 @@ function questionBlocks(q: GuidingQuestion, number: number): DocBlock[] {
   out.push({ kind: "meta", text: `Format: ${format}${q.allowPhoto ? " · photo allowed" : ""}${isGraded(q.type) && !(q.correct?.length) ? " · no answer key set" : ""}` });
   return out;
 }
+
+/* ---------------- Student: download their guiding-question answers as Word ---------------- */
+
+route("GET", "/student/download-answers.docx", (ctx) => {
+  const sc = requireStudent(ctx, { allowArchived: true });
+  const sid = num(sc.session.id);
+  const studentId = num(sc.student.id);
+  const rawPart = ctx.query.get("part") ?? "all";
+  const parts = rawPart === "all" ? [1, 2, 3] : [partNo(rawPart)];
+  const blocks: DocBlock[] = [
+    { kind: "title", text: "My guiding-question answers" },
+    { kind: "subtitle", text: `${String(sc.session.title)} · ${String(sc.student.name)} · ${String(sc.student.class)} · No. ${String(sc.student.class_no)}` },
+  ];
+  let included = 0;
+  for (const part of parts) {
+    const pr = get("SELECT visibility,title FROM session_parts WHERE session_id=? AND part=?", sid, part);
+    if (!pr || pr.visibility === "hidden") continue;
+    const answers = answersFor(studentId, part);
+    const qs = questionsOf(sid, part).filter((q) => answers[q.key]);
+    if (!qs.length) continue;
+    if (included > 0) blocks.push({ kind: "spacer" });
+    blocks.push({ kind: "heading", text: partTitle(part, pr.title) });
+    included += 1;
+    qs.forEach((q, i) => {
+      const a = answers[q.key];
+      blocks.push({ kind: "subheading", text: q.question.criterion ? `${i + 1}. ${q.question.text}  [${q.question.criterion}]` : `${i + 1}. ${q.question.text}` });
+      if (q.taskTitle) blocks.push({ kind: "meta", text: q.taskTitle });
+      const typeLabel = QUESTION_TYPES.find((t) => t.value === q.question.type)?.label ?? q.question.type;
+      blocks.push({ kind: "meta", text: typeLabel });
+      const choices = choicesOf(q.question);
+      let answerText = "";
+      if (q.question.type === "checkbox" && Array.isArray(a.value)) answerText = (a.value as number[]).map((n) => choices[n]).filter(Boolean).join(", ");
+      else if (q.question.type === "mc" || q.question.type === "tf") answerText = choices[Number(a.value)] ?? String(a.value ?? "");
+      else if (q.question.type !== "photo") answerText = String(a.value ?? "");
+      if (answerText) blocks.push({ kind: "paragraph", text: answerText });
+      if (a.correct === true) blocks.push({ kind: "meta", text: "Marked: correct" });
+      if (a.correct === false) blocks.push({ kind: "meta", text: "Marked: not correct" });
+      if (a.hasPhoto) {
+        const row = get("SELECT image_file FROM question_responses WHERE student_id=? AND part=? AND question_key=?", studentId, part, q.key);
+        const img = row?.image_file ? readImage(String(row.image_file)) : null;
+        if (img) {
+          const file = String(row!.image_file);
+          const ext = file.endsWith(".png") ? "png" : file.endsWith(".webp") ? null : "jpg";
+          if (ext) blocks.push({ kind: "image", data: img.data, ext: ext as "png" | "jpg", alt: "Photo attached to this answer" });
+          else blocks.push({ kind: "meta", text: "A WebP photo is attached in the app." });
+        }
+      }
+    });
+  }
+  if (!included) throw notFound("There are no guiding-question answers to download yet.");
+  blocks.push({ kind: "spacer" }, { kind: "meta", text: `Downloaded ${when(now())} from Scientific Investigations. Only your own answers are included.` });
+  const buf = docx(blocks);
+  const name = `${safeFile(String(sc.session.title))}_${safeFile(String(sc.student.name))}_answers.docx`;
+  return new Response(new Uint8Array(buf), {
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "Content-Disposition": `attachment; filename="${name}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
 
 /* ---------------- Teacher: import a Word instructions file ---------------- */
 
@@ -579,7 +642,7 @@ route("POST", "/student/parts/:n/question-activity", (ctx) => {
 
 interface AnswerRow {
   studentId: number; student: string; className: string; classNo: string; group: string;
-  part: number; partTitle: string; key: string; taskTitle: string; text: string; type: string;
+  part: number; partTitle: string; key: string; taskTitle: string; text: string; type: string; criterion?: string;
   choices: string[]; answer: unknown; correct: boolean | null; hasPhoto: boolean;
   imageUrl: string | null; submittedAt: number | null; flags: string[]; pastedChars: number;
   typedChars: number; pasteEvents: number; answerChars: number; pasteText: string;
@@ -615,7 +678,7 @@ function collectAnswers(sessionId: number, session: Row) {
         items.push({
           studentId, student: String(person.name), className: String(person.class), classNo: String(person.class_no),
           group: String(person.group_name), part, partTitle: partTitle(part, get("SELECT title FROM session_parts WHERE session_id=? AND part=?", sessionId, part)?.title),
-          key: q.key, taskTitle: q.taskTitle, text: q.question.text, type: q.question.type,
+          key: q.key, taskTitle: q.taskTitle, text: q.question.text, type: q.question.type, criterion: q.question.criterion,
           choices: choicesOf(q.question), answer: a.value, correct: a.correct, hasPhoto: a.hasPhoto,
           imageUrl: a.hasPhoto ? `/api/teacher/sessions/${sessionId}/students/${studentId}/parts/${part}/answers/${encodeURIComponent(q.key)}/image?v=${a.updatedAt}` : null,
           submittedAt: submission.status === "submitted" ? submission.submittedAt : null,
@@ -651,9 +714,9 @@ route("GET", "/teacher/sessions/:id/export-answers.xlsx", (ctx) => {
   const label = (i: AnswerRow) => Array.isArray(i.answer) ? i.choices.filter((_, c) => (i.answer as number[]).includes(c)).join(", ") : i.type === "mc" || i.type === "tf" ? i.choices[Number(i.answer)] ?? String(i.answer) : String(i.answer ?? "");
   const answers: Sheet = {
     name: "Guiding answers",
-    header: ["Student", "Class", "Class no.", "Group", "Part", "Task", "Question", "Type", "Answer", "Marked", "Flags", "Pasted characters", "Typed characters", "Photo", "Submitted"],
-    widths: [22, 8, 8, 14, 12, 18, 52, 20, 60, 10, 30, 12, 12, 8, 19],
-    rows: items.map((i) => [i.student, i.className, i.classNo, i.group, i.partTitle, i.taskTitle, i.text, i.type, label(i), i.correct === null ? "not auto-marked" : i.correct ? "correct" : "not correct", i.flags.join("; "), i.pastedChars, i.typedChars, i.hasPhoto ? "yes" : "no", i.submittedAt ? new Date(i.submittedAt).toISOString().slice(0, 19).replace("T", " ") : "not submitted"]),
+    header: ["Student", "Class", "Class no.", "Group", "Part", "Task", "Criterion", "Question", "Type", "Answer", "Marked", "Flags", "Pasted characters", "Typed characters", "Photo", "Submitted"],
+    widths: [22, 8, 8, 14, 12, 18, 14, 52, 20, 60, 10, 30, 12, 12, 8, 19],
+    rows: items.map((i) => [i.student, i.className, i.classNo, i.group, i.partTitle, i.taskTitle, i.criterion ?? "", i.text, i.type, label(i), i.correct === null ? "not auto-marked" : i.correct ? "correct" : "not correct", i.flags.join("; "), i.pastedChars, i.typedChars, i.hasPhoto ? "yes" : "no", i.submittedAt ? new Date(i.submittedAt).toISOString().slice(0, 19).replace("T", " ") : "not submitted"]),
   };
   const pastes: Sheet = {
     name: "Pasted text",
@@ -689,6 +752,7 @@ route("GET", "/student/results", (ctx) => {
         key: q.key,
         text: q.question.text,
         type: q.question.type,
+        criterion: q.question.criterion ?? "",
         taskTitle: q.taskTitle,
         choices: choicesOf(q.question),
         answered: !!a,

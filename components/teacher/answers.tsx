@@ -7,7 +7,7 @@ import type { SessionDetail } from "./types";
 
 interface AnswerItem {
   studentId: number; student: string; className: string; classNo: string; group: string;
-  part: number; partTitle: string; key: string; taskTitle: string; text: string; type: string;
+  part: number; partTitle: string; key: string; taskTitle: string; text: string; type: string; criterion?: string;
   choices: string[]; answer: unknown; correct: boolean | null; hasPhoto: boolean;
   imageUrl: string | null; submittedAt: number | null; flags: string[];
   pastedChars: number; typedChars: number; pasteEvents: number; answerChars: number; pasteText: string;
@@ -99,6 +99,7 @@ export function AnswersTab({ session, onSaved }: { session: SessionDetail; onSav
                   </td>
                   <td className="p-3 align-top">
                     {i.taskTitle && <div className="text-[11px] font-semibold text-slate-500 uppercase">{i.taskTitle}</div>}
+                    {i.criterion && <span className="mb-1 inline-block rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-violet-800">{i.criterion}</span>}
                     <div className="max-w-xs font-medium text-slate-900">{i.text}</div>
                     <div className="mt-1 text-xs text-slate-500">{typeLabel[i.type] ?? i.type}</div>
                   </td>

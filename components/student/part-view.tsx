@@ -220,6 +220,7 @@ function GuidingQuestions({ qs, task = false, qa }: { qs: (GuidingQuestion & { i
       <ol className="mt-2 list-decimal space-y-3 pl-5 text-sm text-blue-950">
         {qs.map((q, i) => (
           <li key={q.id ?? q.key ?? i} className="break-words">
+            {q.criterion && <span className="mb-1 mr-1 inline-block rounded-md bg-violet-100 px-1.5 py-0.5 text-[11px] font-bold tracking-wide text-violet-800 uppercase">{q.criterion}</span>}
             {q.text}
             {qa ? <QuestionAnswer q={q} qa={qa} /> : <QuestionChoices q={q} />}
           </li>
@@ -593,7 +594,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
           <span className="text-xs text-slate-600">Answers save as you change them.</span>
         </div>
       )}
-      {hasAnswerable && <AnswerSubmitBar submitted={answersSubmitted} submittedAt={answerSubmission.submittedAt} count={savedAnswerCount} busy={answerBusy} onSubmit={submitAnswers} locked={submitLocked} />}
+      {hasAnswerable && <AnswerSubmitBar part={info.part} submitted={answersSubmitted} submittedAt={answerSubmission.submittedAt} count={savedAnswerCount} busy={answerBusy} onSubmit={submitAnswers} locked={submitLocked} />}
       {timer && (notStarted
         ? <StartTimerCard minutes={Math.round((timer.durationMs ?? 0) / 60000)} enforce={timer.enforce} busy={startBusy} onStart={() => setConfirmStart(true)} />
         : <TimerBanner timer={timer} now={clock} />)}
@@ -622,7 +623,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
           <span className="text-xs text-slate-600">You can change your answers any time before you submit.</span>
         </div>
       )}
-      {hasAnswerable && <AnswerSubmitBar submitted={answersSubmitted} submittedAt={answerSubmission.submittedAt} count={savedAnswerCount} busy={answerBusy} onSubmit={submitAnswers} locked={submitLocked} />}
+      {hasAnswerable && <AnswerSubmitBar part={info.part} submitted={answersSubmitted} submittedAt={answerSubmission.submittedAt} count={savedAnswerCount} busy={answerBusy} onSubmit={submitAnswers} locked={submitLocked} />}
       {timer && (notStarted
         ? <StartTimerCard minutes={Math.round((timer.durationMs ?? 0) / 60000)} enforce={timer.enforce} busy={startBusy} onStart={() => setConfirmStart(true)} />
         : <TimerBanner timer={timer} now={clock} />)}
@@ -756,12 +757,14 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   );
 }
 
-function AnswerSubmitBar({ submitted, submittedAt, count, busy, onSubmit, locked = false }: {
-  submitted: boolean; submittedAt: number | null; count: number; busy: boolean; onSubmit: () => void; locked?: boolean;
+function AnswerSubmitBar({ part, submitted, submittedAt, count, busy, onSubmit, locked = false }: {
+  part: number; submitted: boolean; submittedAt: number | null; count: number; busy: boolean; onSubmit: () => void; locked?: boolean;
 }) {
+  const download = <a className="btn-ghost btn-sm" href={`/api/student/download-answers.docx?part=${part}`} download>⬇ My answers (Word)</a>;
   if (submitted) return (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900" role="status">
       <span><b>Your answers are submitted</b>{submittedAt ? ` on ${fmtTime(submittedAt)}` : ""}. They are read-only until your teacher reopens them.</span>
+      {download}
     </div>
   );
   return (
@@ -770,7 +773,10 @@ function AnswerSubmitBar({ submitted, submittedAt, count, busy, onSubmit, locked
         <p className="font-semibold text-blue-950">Guiding questions: {count} answer{count === 1 ? "" : "s"} saved</p>
         <p className="text-xs text-slate-600">{locked ? "Time is up and submissions are closed for this part." : "You can submit your answers now, before the timer ends. After that they are read-only until your teacher reopens them."}</p>
       </div>
-      <button type="button" className="btn-primary" disabled={busy || count === 0 || locked} onClick={onSubmit}>{busy ? "Submitting…" : "Submit my answers"}</button>
+      <div className="flex flex-wrap items-center gap-2">
+        {count > 0 && download}
+        <button type="button" className="btn-primary" disabled={busy || count === 0 || locked} onClick={onSubmit}>{busy ? "Submitting…" : "Submit my answers"}</button>
+      </div>
     </div>
   );
 }

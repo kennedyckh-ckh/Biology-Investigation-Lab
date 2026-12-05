@@ -119,11 +119,14 @@ const stripBullet = (p: Paragraph) => p.style === "ListBullet" ? `- ${p.text}` :
 function parseQuestion(number: number, text: string, body: string[], kind: "part" | "task"): GuidingQuestion | null {
   let format: string | null = null;
   let allowPhoto = false;
+  let criterion = "";
   const options: string[] = [];
   const correct: number[] = [];
   for (const raw of body.flatMap((b) => b.split("\n"))) {
     const line = raw.trim();
     if (!line) continue;
+    const tag = /^Tag:\s*(.*)$/i.exec(line);
+    if (tag) { criterion = tag[1].trim().slice(0, 60); continue; }
     const f = /^Format:\s*(.+?)(?:\s*·.*)?$/i.exec(line);
     if (f) {
       format = f[1].trim();
@@ -153,6 +156,7 @@ function parseQuestion(number: number, text: string, body: string[], kind: "part
     ...(type === "mc" || type === "checkbox" ? { options: options.slice(0, MAX_QUESTION_OPTIONS) } : {}),
     ...(type === "mc" || type === "checkbox" || type === "tf" ? { correct: correct.filter((i) => i < options.length) } : {}),
     ...(allowPhoto && type !== "text" ? { allowPhoto: true } : {}),
+    ...(criterion ? { criterion } : {}),
     qid: randomUUID(),
   };
 }

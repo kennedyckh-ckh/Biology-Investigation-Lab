@@ -845,6 +845,13 @@ function QuestionList({ questions, onChange, disabled, taskNumber, sessionId, pa
               </div>
             </div>
 
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 pl-5">
+              <span className="text-xs font-semibold text-slate-600">Criterion tag (optional)</span>
+              <input className="input min-h-9 w-52" value={q.criterion ?? ""} maxLength={60} disabled={disabled}
+                placeholder="e.g. Criterion B1" aria-label={`${scope} question ${i + 1} criterion tag`}
+                onChange={(e) => update(i, { criterion: e.target.value.trim() ? e.target.value : undefined })} />
+            </div>
+
             {(q.type === "mc" || q.type === "checkbox") && (
               <div className="mt-2 space-y-1.5 pl-5">
                 <p className="text-xs font-semibold text-slate-600">Choices (2–{LIMITS.questionOptionCount})</p>

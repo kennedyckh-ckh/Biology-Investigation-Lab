@@ -30,6 +30,8 @@ export interface GuidingQuestion {
   qid?: string;
   /** Teacher opt-in: allow students to attach one photo to this answer. */
   allowPhoto?: boolean;
+  /** Optional teacher tag, e.g. "Criterion B1". */
+  criterion?: string;
   /** Server-computed key (not stored). */
   key?: string;
 }
@@ -86,7 +88,7 @@ export const OPTION_MAX = 200;
 /** Accepts questions stored by earlier versions (plain strings) and normalises them. */
 export function normaliseQuestion(raw: unknown): GuidingQuestion {
   if (typeof raw === "string") return { text: raw, type: "text" };
-  const q = (raw ?? {}) as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown; allowPhoto?: unknown };
+  const q = (raw ?? {}) as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown; allowPhoto?: unknown; criterion?: unknown };
   const type: QuestionType = q.type === "mc" || q.type === "checkbox" || q.type === "tf" || q.type === "short" || q.type === "long" || q.type === "photo" ? q.type : "text";
   const withChoices = type === "mc" || type === "checkbox";
   const options = withChoices && Array.isArray(q.options)
@@ -96,6 +98,7 @@ export function normaliseQuestion(raw: unknown): GuidingQuestion {
     ? (q.correct as unknown[]).map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n < (type === "tf" ? 2 : options.length))
     : [];
   const qid = typeof q.qid === "string" && /^[A-Za-z0-9-]{4,64}$/.test(q.qid) ? q.qid : undefined;
+  const criterion = typeof q.criterion === "string" ? q.criterion.trim().slice(0, 60) : "";
   return {
     text: String(q.text ?? ""),
     type,
@@ -103,6 +106,7 @@ export function normaliseQuestion(raw: unknown): GuidingQuestion {
     ...(isGraded(type) && correct.length ? { correct } : {}),
     ...(qid ? { qid } : {}),
     ...(q.allowPhoto ? { allowPhoto: true } : {}),
+    ...(criterion ? { criterion } : {}),
   };
 }
 
