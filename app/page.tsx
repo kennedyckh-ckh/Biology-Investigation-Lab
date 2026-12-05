@@ -84,18 +84,8 @@ export default function Home() {
   return (
     <>
       <header className="platform-masthead cover-masthead">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-8">
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            {/* Two separate logos. Each has its own light chip because the artwork uses dark lettering. */}
-            <span className="cover-logo-chip">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-7 w-auto sm:h-8" width={467} height={105} />
-            </span>
-            <span className="cover-logo-chip">
-              <BrandLogo className="h-7 w-auto sm:h-8" priority />
-            </span>
-          </div>
-          <p className="hidden items-center gap-2 text-xs font-semibold tracking-[0.12em] text-blue-100/90 uppercase sm:flex">
+        <div className="mx-auto flex max-w-6xl items-center justify-end px-4 py-3.5 sm:px-8">
+          <p className="flex items-center gap-2 text-[10px] font-semibold tracking-[0.12em] text-blue-100/90 uppercase sm:text-xs">
             <span className="grid h-6 w-6 place-items-center rounded-full bg-teal-300/15 text-teal-200" aria-hidden="true"><WorkspaceIcon name="enact" className="h-3.5 w-3.5" /></span>
             Biology inquiry workspace
           </p>
@@ -146,6 +136,19 @@ export default function Home() {
 
             <div className="w-full min-w-0 lg:justify-self-end">
               {access}
+            </div>
+
+            {/* Institutional marks sit together in the bottom-right corner of the cover, at a clearly larger size. */}
+            <div className="flex justify-end lg:col-span-2">
+              <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+                <span className="cover-logo-chip">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-9 w-auto sm:h-11" width={467} height={105} />
+                </span>
+                <span className="cover-logo-chip">
+                  <BrandLogo className="h-9 w-auto sm:h-11" priority />
+                </span>
+              </div>
             </div>
           </div>
 
