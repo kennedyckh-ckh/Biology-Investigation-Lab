@@ -6,7 +6,8 @@ export interface PartCfg {
   /** The teacher's custom part name, or the built-in title when it has not been renamed. */
   title: string;
   entryMode: "group" | "individual";
-  chat: { enabled: boolean; name: string; size: number };
+  chat: { enabled: boolean; name: string; size: number; botName: string };
+  questionChats: { key: string; enabled: boolean; name: string; size: number }[];
   instructions: string;
   instructionBlocks: InstructionBlock[];
   webLink: string;
@@ -15,7 +16,7 @@ export interface PartCfg {
   tagHints: DesignTagHint[];
   tagHintsVisible: boolean;
   visibility: "hidden" | "visible" | "open";
-  questions: (GuidingQuestion & { id: number })[];
+  questions: (GuidingQuestion & { id: number; key: string })[];
   entryTags: string[];
   critiquePrompts: CritiquePrompt[];
 }
@@ -67,6 +68,7 @@ export interface StatusResp {
       id: number; name: string; class: string; classNo: string; online: boolean;
       individualSubmissions: { part: number; revision: number; status: "draft" | "submitted" | "revising" }[];
       timers?: { part: number; mode?: "class" | "student"; startedAt: number; endsAt: number; enforce: boolean; expired: boolean; notStarted?: boolean; unlocked?: boolean }[];
+      scores?: { part: number; answered: number; graded: number; correct: number }[];
     }[];
     parts: { part: number; submission: { status: "draft" | "submitted" | "revising"; revision: number; submittedAt: number | null }; entryCount: number; editing: number }[];
   }[];

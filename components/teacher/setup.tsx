@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/client/api";
 import { EnlargeView, Field, useToast } from "@/components/ui";
-import { LIMITS, PART_TITLES, QUESTION_TYPES, TAGS, type GuidingQuestion, type InstructionFile, type QuestionType } from "@/lib/constants";
+import { LIMITS, PART_TITLES, QUESTION_TYPES, TAGS, isAnswerable, isGraded, type GuidingQuestion, type InstructionFile, type QuestionType } from "@/lib/constants";
 import { partIcon, WorkspaceHeading, WorkspaceIcon } from "@/components/workspace-icon";
 import { RichTextArea } from "@/components/rich-text";
 import type { SessionDetail, PartCfg } from "./types";
@@ -312,7 +312,7 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
   const [instructions, setInstructions] = useState(cfg.instructions);
   const [blocks, setBlocks] = useState(cfg.instructionBlocks);
   const [link, setLink] = useState(cfg.webLink);
-  const [qs, setQs] = useState<GuidingQuestion[]>(cfg.questions.map((q) => ({ text: q.text, type: q.type, options: q.options })));
+  const [qs, setQs] = useState<GuidingQuestion[]>(cfg.questions.map((q) => ({ ...q, options: q.options ? [...q.options] : undefined, correct: q.correct ? [...q.correct] : undefined })));
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const preSaveCfg = useRef<PartCfg | null>(null);
@@ -324,7 +324,7 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
       setInstructions(cfg.instructions);
       setBlocks(cfg.instructionBlocks);
       setLink(cfg.webLink);
-      setQs(cfg.questions.map((q) => ({ text: q.text, type: q.type, options: q.options })));
+      setQs(cfg.questions.map((q) => ({ ...q, options: q.options ? [...q.options] : undefined, correct: q.correct ? [...q.correct] : undefined })));
     }
   }, [cfg, dirty]);
   const touch = <T,>(set: (v: T) => void) => (v: T) => {
@@ -346,7 +346,7 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
       setInstructions(saved.instructions);
       setBlocks(saved.instructionBlocks);
       setLink(saved.webLink);
-      setQs(saved.questions.map((q) => ({ text: q.text, type: q.type, options: q.options })));
+      setQs(saved.questions.map((q) => ({ ...q, options: q.options ? [...q.options] : undefined, correct: q.correct ? [...q.correct] : undefined })));
       setDirty(false);
       if (!forUpload) toast(`Part ${cfg.part} saved`);
       await onSaved();
@@ -406,7 +406,7 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
                 <RichTextArea label={`Task ${i + 1} instructions`} value={block.text} disabled={disabled || busy} maxLength={LIMITS.instructionTextMax} onChange={(text) => touch(setBlocks)(blocks.map((b, j) => j === i ? { ...b, text } : b))} />
               </Field>
               <div className="rounded-lg border border-blue-100 bg-blue-50/70 p-3">
-                <QuestionList questions={block.questions} taskNumber={i + 1} disabled={disabled || busy} onChange={(questions) => touch(setBlocks)(blocks.map((b) => b.id === block.id ? { ...b, questions } : b))} />
+                <QuestionList questions={block.questions} taskNumber={i + 1} disabled={disabled || busy} onChange={(questions) => touch(setBlocks)(blocks.map((b) => b.id === block.id ? { ...b, questions } : b))} sessionId={sessionId} part={cfg.part} questionChats={cfg.questionChats} onSaved={onSaved} />
               </div>
               <Field label="Task external link (optional)">
                 <input className="input" aria-label={`Task ${i + 1} external link`} value={block.webLink} disabled={disabled || busy} placeholder="https://…" maxLength={500} onChange={(e) => touch(setBlocks)(blocks.map((b) => b.id === block.id ? { ...b, webLink: e.target.value } : b))} />
@@ -444,7 +444,7 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
           </div>
         </div>
       </details>
-      <QuestionList questions={qs} disabled={disabled || busy} onChange={touch(setQs)} />
+      <QuestionList questions={qs} disabled={disabled || busy} onChange={touch(setQs)} sessionId={sessionId} part={cfg.part} questionChats={cfg.questionChats} onSaved={onSaved} />
       <button className="btn-primary" disabled={busy || disabled || !dirty || blocks.some((b) => !b.text.trim())} onClick={() => save()}>
         {busy ? "Saving…" : `Save Part ${cfg.part}`}
       </button>
@@ -460,7 +460,8 @@ function HintChatSetup({ sessionId, part, chat, onSaved, disabled }: { sessionId
   const [error, setError] = useState("");
   const [inputVersion, setInputVersion] = useState(0);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setState(chat); }, [chat]);
+  const [botName, setBotName] = useState(chat.botName || "Hint helper");
+  useEffect(() => { setState(chat); setBotName(chat.botName || "Hint helper"); }, [chat]);
   const base = `/teacher/sessions/${sessionId}/parts/${part}/chat`;
 
   async function upload() {
@@ -490,6 +491,18 @@ function HintChatSetup({ sessionId, part, chat, onSaved, disabled }: { sessionId
     request.send(file);
   }
 
+  async function saveName() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ chat: PartCfg["chat"] }>("PATCH", base, { name: botName.trim() });
+      setState((cur) => ({ ...cur, botName: r.chat.botName }));
+      toast("Bot name saved");
+      onSaved();
+    } catch (e) { setError((e as ApiError).message); }
+    finally { setBusy(false); }
+  }
+
   async function setEnabled(enabled: boolean) {
     setBusy(true);
     setError("");
@@ -508,7 +521,7 @@ function HintChatSetup({ sessionId, part, chat, onSaved, disabled }: { sessionId
     setError("");
     try {
       await api("DELETE", base);
-      setState({ enabled: false, name: "", size: 0 });
+      setState({ enabled: false, name: "", size: 0, botName: "" });
       toast("Hint helper removed");
       onSaved();
     } catch (e) { setError((e as ApiError).message); }
@@ -521,6 +534,13 @@ function HintChatSetup({ sessionId, part, chat, onSaved, disabled }: { sessionId
         <span className="ml-1 inline-flex items-center gap-2 align-middle"><WorkspaceIcon name="spark" />Hint chatbot for Part {part} (optional)</span>
       </summary>
       <div className="mt-3 space-y-3">
+        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-violet-200 bg-white p-2.5">
+          <label className="min-w-0 flex-1">
+            <span className="label">Name this bot</span>
+            <input className="input" value={botName} maxLength={40} disabled={disabled || busy} onChange={(e) => setBotName(e.target.value)} placeholder="e.g. Lab Assistant" />
+          </label>
+          <button type="button" className="btn-ghost btn-sm" disabled={disabled || busy || botName.trim() === (state.botName || "Hint helper")} onClick={saveName}>Save name</button>
+        </div>
         <p className="text-xs leading-relaxed text-slate-600">
           Upload a PDF with the answers or your own notes. When a student asks for help, the helper finds the relevant part of the PDF and replies with a question that nudges them towards it. <b>It never gives, quotes or paraphrases the answer</b>, and students never see the PDF itself. It works without any AI key.
         </p>
@@ -553,8 +573,89 @@ function HintChatSetup({ sessionId, part, chat, onSaved, disabled }: { sessionId
   );
 }
 
-function QuestionList({ questions, onChange, disabled, taskNumber }: {
+function QuestionChatBot({ sessionId, part, questionKey, chat, onSaved, disabled }: {
+  sessionId: number; part: number; questionKey: string; chat?: PartCfg["questionChats"][number]; onSaved: () => void; disabled: boolean;
+}) {
+  const toast = useToast();
+  const [current, setCurrent] = useState(chat);
+  const [file, setFile] = useState<File | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState("");
+  const [inputVersion, setInputVersion] = useState(0);
+  useEffect(() => { setCurrent(chat); }, [chat]);
+  const base = `/teacher/sessions/${sessionId}/parts/${part}/questions/${encodeURIComponent(questionKey)}/chat`;
+
+  async function upload() {
+    if (!file) return;
+    setError("");
+    setProgress(0);
+    const request = new XMLHttpRequest();
+    request.open("PUT", `/api${base}`);
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.setRequestHeader("X-Instruction-Filename", encodeURIComponent(file.name));
+    request.upload.onprogress = (e) => { if (e.lengthComputable) setProgress(Math.min(100, Math.round((e.loaded / e.total) * 100))); };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) {
+        try { setCurrent(JSON.parse(request.responseText).chat); } catch { /* ignore */ }
+        setFile(null);
+        setInputVersion((n) => n + 1);
+        toast("Hint bot attached to this question");
+        onSaved();
+      } else {
+        let message = `Upload failed (${request.status}).`;
+        try { message = JSON.parse(request.responseText).message || message; } catch { /* gateway */ }
+        setError(message);
+      }
+      setProgress(null);
+    };
+    request.onerror = () => { setError("The upload did not finish. Check your connection and try again."); setProgress(null); };
+    request.send(file);
+  }
+
+  async function remove() {
+    setError("");
+    try {
+      await api("DELETE", base);
+      setCurrent(undefined);
+      toast("Question hint bot removed");
+      onSaved();
+    } catch (e) { setError((e as ApiError).message); }
+  }
+
+  return (
+    <details className="mt-2 rounded-lg border border-violet-200 bg-violet-50/60 px-2.5 py-2">
+      <summary className="cursor-pointer text-xs font-semibold text-violet-900">
+        <span className="inline-flex items-center gap-1.5 align-middle"><WorkspaceIcon name="spark" />Hint bot for this question {current?.enabled ? "· on" : ""}</span>
+      </summary>
+      <div className="mt-2 space-y-2">
+        <p className="text-[11px] leading-relaxed text-slate-600">Attach a PDF with the answer or notes for <b>this question</b>. Students get a nudging chat beside it, using the name of this part’s bot. It never gives the answer.</p>
+        {current?.name ? (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="min-w-0 break-all font-medium text-slate-800">{current.name}</span>
+            <span className="text-slate-500">{formatBytes(current.size)}</span>
+            <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={disabled} onClick={remove}>Remove</button>
+          </div>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <input key={inputVersion} type="file" accept="application/pdf,.pdf" aria-label="Choose a PDF for this question" className="input min-w-0 max-w-xs !py-1 text-xs" disabled={disabled || progress !== null}
+            onChange={(e) => {
+              const selected = e.target.files?.[0] ?? null;
+              const notPdf = selected && !/\.pdf$/i.test(selected.name) && selected.type !== "application/pdf";
+              setFile(!selected || notPdf ? null : selected);
+              setError(notPdf ? "Choose a PDF file." : "");
+            }} />
+          <button type="button" className="btn-ghost btn-sm" disabled={!file || disabled || progress !== null} onClick={upload}>{current?.name ? "Replace PDF" : "Upload PDF"}</button>
+        </div>
+        {progress !== null && <div role="status" className="text-xs">Uploading: {progress}%</div>}
+        {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+      </div>
+    </details>
+  );
+}
+
+function QuestionList({ questions, onChange, disabled, taskNumber, sessionId, part, questionChats = [], onSaved }: {
   questions: GuidingQuestion[]; onChange: (questions: GuidingQuestion[]) => void; disabled: boolean; taskNumber?: number;
+  sessionId?: number; part?: number; questionChats?: PartCfg["questionChats"]; onSaved?: () => void;
 }) {
   const scope = taskNumber === undefined ? "Part-wide" : `Task ${taskNumber}`;
   const lastInput = useRef<HTMLInputElement>(null);
@@ -576,50 +677,95 @@ function QuestionList({ questions, onChange, disabled, taskNumber }: {
   }
   function changeType(i: number, type: QuestionType) {
     const q = questions[i];
-    update(i, { type, options: type === "mc" ? (q.options && q.options.length >= 2 ? q.options : ["", ""]) : undefined });
+    const keepOptions = q.options?.length ? q.options : ["", ""];
+    update(i, {
+      type,
+      options: type === "mc" || type === "checkbox" ? keepOptions : undefined,
+      correct: undefined,
+    });
+  }
+  function toggleCorrect(i: number, choice: number, checked: boolean) {
+    const q = questions[i];
+    const current = q.correct ?? [];
+    let next: number[];
+    if (q.type === "checkbox") next = checked ? [...new Set([...current, choice])].sort((a, b) => a - b) : current.filter((c) => c !== choice);
+    else next = checked ? [choice] : [];
+    update(i, { correct: next.length ? next : undefined });
   }
   return <fieldset className="min-w-0">
     <legend className="label">{taskNumber === undefined ? "Part-wide guiding questions" : "Guiding questions for this task"}</legend>
     <ol className="space-y-2">
-      {questions.map((q, i) => (
-        <li key={i} className="rounded-lg border border-slate-200 p-2">
-          <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
-            <span aria-hidden="true" className="w-4 shrink-0 text-center text-xs font-semibold text-slate-600">{i + 1}</span>
-            <input ref={i === questions.length - 1 ? lastInput : undefined} className="input min-w-0 basis-[calc(100%_-_1.5rem)] sm:basis-auto" value={q.text}
-              onChange={(e) => update(i, { text: e.target.value })} disabled={disabled} maxLength={LIMITS.guidingQuestionMax}
-              aria-label={`${scope} guiding question ${i + 1}`} placeholder={q.type === "tf" ? "e.g. A control variable is kept the same." : "Write the question or statement"} />
-            <select className="input w-auto shrink-0" value={q.type} disabled={disabled} aria-label={`${scope} question ${i + 1} format`} onChange={(e) => changeType(i, e.target.value as QuestionType)}>
-              {QUESTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-            </select>
-            <div className="ml-5 flex shrink-0 gap-1 sm:ml-0">
-              <button type="button" className="btn-ghost btn-sm" disabled={disabled || i === 0} aria-label={`${scope}: move question ${i + 1} up`} onClick={() => move(i, -1)}>↑</button>
-              <button type="button" className="btn-ghost btn-sm" disabled={disabled || i === questions.length - 1} aria-label={`${scope}: move question ${i + 1} down`} onClick={() => move(i, 1)}>↓</button>
-              <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={disabled} aria-label={`${scope}: remove question ${i + 1}`} onClick={() => onChange(questions.filter((_, j) => j !== i))}>✕</button>
+      {questions.map((q, i) => {
+        const choices = q.type === "tf" ? ["True", "False"] : q.options ?? [];
+        return (
+          <li key={q.qid ?? i} className="rounded-lg border border-slate-200 p-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
+              <span aria-hidden="true" className="w-4 shrink-0 text-center text-xs font-semibold text-slate-600">{i + 1}</span>
+              <input ref={i === questions.length - 1 ? lastInput : undefined} className="input min-w-0 basis-[calc(100%_-_1.5rem)] sm:basis-auto" value={q.text}
+                onChange={(e) => update(i, { text: e.target.value })} disabled={disabled} maxLength={LIMITS.guidingQuestionMax}
+                aria-label={`${scope} guiding question ${i + 1}`} placeholder={q.type === "tf" ? "e.g. A control variable is kept the same." : "Write the question or statement"} />
+              <select className="input w-auto shrink-0" value={q.type} disabled={disabled} aria-label={`${scope} question ${i + 1} format`} onChange={(e) => changeType(i, e.target.value as QuestionType)}>
+                {QUESTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+              </select>
+              <div className="ml-5 flex shrink-0 gap-1 sm:ml-0">
+                <button type="button" className="btn-ghost btn-sm" disabled={disabled || i === 0} aria-label={`${scope}: move question ${i + 1} up`} onClick={() => move(i, -1)}>↑</button>
+                <button type="button" className="btn-ghost btn-sm" disabled={disabled || i === questions.length - 1} aria-label={`${scope}: move question ${i + 1} down`} onClick={() => move(i, 1)}>↓</button>
+                <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={disabled} aria-label={`${scope}: remove question ${i + 1}`} onClick={() => onChange(questions.filter((_, j) => j !== i))}>✕</button>
+              </div>
             </div>
-          </div>
-          {q.type === "mc" && (
-            <div className="mt-2 space-y-1.5 pl-5">
-              <p className="text-xs font-semibold text-slate-600">Choices (2–{LIMITS.questionOptionCount})</p>
-              {(q.options ?? []).map((opt, oi) => (
-                <div key={oi} className="flex items-center gap-1.5">
-                  <span className="w-5 shrink-0 text-xs font-bold text-blue-800">{String.fromCharCode(65 + oi)}</span>
-                  <input className="input min-h-9 min-w-0 flex-1" value={opt} maxLength={200} disabled={disabled} aria-label={`${scope} question ${i + 1} choice ${oi + 1}`}
-                    onChange={(e) => update(i, { options: (q.options ?? []).map((o, j) => j === oi ? e.target.value : o) })} />
-                  <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={disabled || (q.options?.length ?? 0) <= 2} aria-label={`Remove choice ${oi + 1}`}
-                    onClick={() => update(i, { options: (q.options ?? []).filter((_, j) => j !== oi) })}>✕</button>
+
+            {(q.type === "mc" || q.type === "checkbox") && (
+              <div className="mt-2 space-y-1.5 pl-5">
+                <p className="text-xs font-semibold text-slate-600">Choices (2–{LIMITS.questionOptionCount})</p>
+                {choices.map((opt, oi) => (
+                  <div key={oi} className="flex items-center gap-1.5">
+                    <span className="w-5 shrink-0 text-xs font-bold text-blue-800">{String.fromCharCode(65 + oi)}</span>
+                    <input className="input min-h-9 min-w-0 flex-1" value={opt} maxLength={200} disabled={disabled} aria-label={`${scope} question ${i + 1} choice ${oi + 1}`}
+                      onChange={(e) => update(i, { options: choices.map((o, j) => j === oi ? e.target.value : o) })} />
+                    <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={disabled || choices.length <= 2} aria-label={`Remove choice ${oi + 1}`}
+                      onClick={() => update(i, { options: choices.filter((_, j) => j !== oi), correct: (q.correct ?? []).filter((c) => c !== oi).map((c) => c > oi ? c - 1 : c) })}>✕</button>
+                  </div>
+                ))}
+                <button type="button" className="btn-ghost btn-sm" disabled={disabled || choices.length >= LIMITS.questionOptionCount}
+                  onClick={() => update(i, { options: [...choices, ""] })}>+ Add choice</button>
+              </div>
+            )}
+
+            {isGraded(q.type) && (
+              <div className="ml-5 mt-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2">
+                <p className="text-xs font-semibold text-emerald-900">Answer key (optional) — used to mark answers immediately</p>
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                  {choices.map((opt, ci) => (
+                    <label key={ci} className="flex items-center gap-1.5 text-xs text-slate-800">
+                      <input type={q.type === "checkbox" ? "checkbox" : "radio"} name={`correct-${scope}-${i}`} className="accent-emerald-700"
+                        checked={(q.correct ?? []).includes(ci)} disabled={disabled} onChange={(e) => toggleCorrect(i, ci, e.target.checked)} />
+                      <span className="max-w-[16rem] truncate">{q.type === "tf" ? opt : `${String.fromCharCode(65 + ci)}. ${opt || "(empty)"}`}</span>
+                    </label>
+                  ))}
+                  {(q.correct?.length ?? 0) > 0 && <button type="button" className="text-xs font-semibold text-rose-700 underline" disabled={disabled} onClick={() => update(i, { correct: undefined })}>Clear key</button>}
                 </div>
-              ))}
-              <button type="button" className="btn-ghost btn-sm" disabled={disabled || (q.options?.length ?? 0) >= LIMITS.questionOptionCount}
-                onClick={() => update(i, { options: [...(q.options ?? []), ""] })}>+ Add choice</button>
-            </div>
-          )}
-          {q.type === "tf" && <p className="mt-1.5 pl-5 text-xs text-slate-600">Students will see this statement with <b>True</b> and <b>False</b> choices.</p>}
-        </li>
-      ))}
+                {!(q.correct?.length) && <p className="mt-1 text-[11px] text-emerald-900/80">No key: answers are saved and shown to the teacher, but not marked.</p>}
+              </div>
+            )}
+
+            {q.type === "text" && <p className="mt-1.5 pl-5 text-xs text-slate-600">A discussion prompt. Students see it but do not type an answer here.</p>}
+            {q.type === "short" && <p className="mt-1.5 pl-5 text-xs text-slate-600">Students write a short answer. It is saved for the teacher but not auto-marked.</p>}
+
+            {isAnswerable(q.type) && q.key && sessionId !== undefined && part !== undefined && (
+              <div className="pl-5">
+                <QuestionChatBot sessionId={sessionId} part={part} questionKey={q.key} chat={questionChats.find((c) => c.key === q.key)} disabled={disabled} onSaved={() => onSaved?.()} />
+              </div>
+            )}
+            {isAnswerable(q.type) && !q.key && (
+              <p className="mt-1.5 pl-5 text-[11px] text-slate-500">Save the part, then you can attach a hint bot to this question.</p>
+            )}
+          </li>
+        );
+      })}
     </ol>
     <button type="button" className="btn-ghost btn-sm mt-2" disabled={disabled || questions.length >= LIMITS.taskQuestionCount} onClick={() => {
       focusAddedQuestion.current = true;
-      onChange([...questions, { text: "", type: "text" }]);
+      onChange([...questions, { text: "", type: "text", qid: crypto.randomUUID() }]);
     }}>{taskNumber === undefined ? "+ Add part-wide question" : "+ Add guiding question"}</button>
   </fieldset>;
 }

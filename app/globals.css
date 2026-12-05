@@ -255,13 +255,23 @@ body {
   box-shadow: 0 4px 12px rgba(45, 212, 191, .35);
 }
 
-.cover-title { text-shadow: 0 6px 40px rgba(2, 8, 23, .35); }
+.cover-title {
+  text-shadow: 0 6px 40px rgba(2, 8, 23, .35);
+  max-width: 100%;
+  overflow-wrap: break-word;
+  hyphens: none;
+  padding-bottom: .04em;
+}
 .cover-title-accent {
+  display: block;
   background: linear-gradient(100deg, #7dd3fc 0%, #a5b4fc 38%, #c4b5fd 62%, #5eead4 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  padding-bottom: .08em;
+  /* A clipped gradient box can shave the last letter; this keeps the full word visible. */
+  padding: 0 .1em .14em 0;
+  margin-right: -.1em;
+  line-height: 1.08;
 }
 
 .cover-feature {
@@ -358,3 +368,15 @@ body {
   .cover-orb { animation: none; }
   .cover-feature, .cover-continue { transition: none; }
 }
+
+
+/* Institutional logo on the cover: a light panel keeps the dark artwork legible on the dark hero. */
+.cover-partner {
+  padding: .45rem .7rem;
+  border-radius: .8rem;
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 12px 30px -16px rgba(2, 8, 23, .9), inset 0 1px 0 rgba(255, 255, 255, .8);
+  border: 1px solid rgba(255, 255, 255, .7);
+  backdrop-filter: blur(8px);
+}
+.cover-partner img { display: block; }

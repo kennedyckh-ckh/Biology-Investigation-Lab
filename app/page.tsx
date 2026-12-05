@@ -105,6 +105,12 @@ export default function Home() {
 
           <div className="relative mx-auto grid max-w-6xl items-center gap-x-16 gap-y-10 px-4 pt-10 pb-12 sm:px-8 sm:pt-14 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,0.96fr)] lg:pt-16 lg:pb-20">
             <div className="min-w-0">
+              <div className="cover-partner mb-6 inline-flex items-center">
+                {/* The logo has dark lettering, so it sits on a light panel to stay readable on the dark cover. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-8 w-auto sm:h-9" width={467} height={105} />
+              </div>
+
               <p className="cover-eyebrow">
                 <span className="cover-eyebrow-mark" aria-hidden="true">
                   <WorkspaceIcon name="enact" />
@@ -112,8 +118,8 @@ export default function Home() {
                 Biology inquiry workspace
               </p>
 
-              <h1 className="cover-title mt-5 text-[2.6rem] leading-[0.98] font-black tracking-tight text-white sm:text-[3.7rem] lg:text-[4.15rem]">
-                Scientific
+              <h1 className="cover-title mt-5 text-[clamp(1.8rem,8.4vw,4.15rem)] leading-[1.06] font-black tracking-tight text-white">
+                <span className="block">Scientific</span>
                 <span className="cover-title-accent block">Investigations</span>
               </h1>
 

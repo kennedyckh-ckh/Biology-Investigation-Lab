@@ -17,6 +17,7 @@ import { attachmentRow, downloadExtraFile, downloadInstructionFile, extraRow } f
 import { LIMITS, ONLINE_WINDOW_MS, partTitle } from "../constants";
 import { assertTimeLeft } from "../timers";
 import { aiPolicyFor } from "../ai-policy";
+import { answersFor } from "../questions";
 
 route("GET", "/student/state", (ctx) => {
   const sc = requireStudent(ctx, { allowArchived: true, allowUnassigned: true });
@@ -101,7 +102,12 @@ route("GET", "/student/entries", (ctx) => {
     part
   ).map((e) => ({ ...e, mine: e.studentId === num(sc.student.id) }));
   const editing = mode === "individual" ? [] : onlineEditors(num(sc.group.id), part, num(sc.student.id)).map((r) => ({ studentId: num(r.student_id), name: r.name, entryId: num(r.editing_entry_id) }));
-  return { entries, editing, entryMode: mode, submission: submissionInfo(num(sc.group.id), part), individualSubmission: individualSubmissionInfo(num(sc.student.id), part) };
+  return {
+    entries, editing, entryMode: mode,
+    answers: answersFor(num(sc.student.id), part),
+    submission: submissionInfo(num(sc.group.id), part),
+    individualSubmission: individualSubmissionInfo(num(sc.student.id), part),
+  };
 });
 
 function bodyText(v: unknown): string {

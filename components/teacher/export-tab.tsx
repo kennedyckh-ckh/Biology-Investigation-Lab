@@ -24,6 +24,7 @@ export function ExportTab({ session }: { session: SessionDetail }) {
   const bccUrl = mailto(withEmail.map((s) => s.email), subject, bodyFor("everyone"), "bcc");
 
   const items = [
+    { href: `${base}/export-instructions.docx`, title: "Instructions & questions (Word)", sub: "Every part, task, link and guiding question in one editable document, with your answer keys marked.", icon: "📄" },
     { href: `${base}/export-xlsx`, title: "Everything (Excel)", sub: "One workbook: all entries, students and emails, data tables, writing activity, pasted text, Q&A wall and AI outputs.", icon: "📗" },
     { href: `${base}/export-students-zip`, title: "One Excel file per student (ZIP)", sub: "Each student gets a workbook of their own entries and their group’s entries, ready to attach to an email.", icon: "🗂️" },
     { href: `${base}/student-emails`, title: "Student emails (CSV)", sub: "Name, class, group and the email each student chose to share.", icon: "✉️" },

@@ -11,6 +11,8 @@ export const NO_COPY_MESSAGE = "Copying the task text is turned off. Read the qu
 
 function inNoCopy(node: Node | null): boolean {
   const el = node instanceof Element ? node : node?.parentElement;
+  // Students must be able to select and edit their own answers, even inside the no-copy task area.
+  if (el?.closest("input, textarea, select")) return false;
   return !!el?.closest(".no-copy");
 }
 

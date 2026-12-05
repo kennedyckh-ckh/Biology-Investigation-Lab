@@ -37,7 +37,12 @@ ok("new part has default title", detail.parts[0].title === "Part 1: Designing th
 ok("new part defaults to group entries", detail.parts[0].entryMode === "group");
 const save = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{
   title:"Team Design Lab", entryMode:"individual", instructions:"Design it.",
-  questions:[{text:"Which one is the control variable?",type:"mc",options:["Water volume","Towel type","Time"]},{text:"A control variable is kept the same.",type:"tf"}],
+  questions:[
+    {text:"Which one is the control variable?",type:"mc",options:["Water volume","Towel type","Time"],correct:[0]},
+    {text:"A control variable is kept the same.",type:"tf",correct:[0]},
+    {text:"Which are measured in grams?",type:"checkbox",options:["Mass of water","Time","Volume"],correct:[0]},
+    {text:"Say why you repeat the trial.",type:"short"},
+  ],
   instructionBlocks:[{title:"Plan",text:"Write your plan.",webLink:"",questions:[{text:"What will you change?",type:"mc",options:["Towel","Water"]}]}]
 });
 ok("part customisation saves", save.status===200);
@@ -46,6 +51,9 @@ ok("custom part title returned", d2.title === "Team Design Lab");
 ok("individual mode returned", d2.entryMode === "individual");
 ok("MC question keeps options", d2.questions[0].type==="mc" && d2.questions[0].options.length===3);
 ok("TF question kept", d2.questions[1].type==="tf");
+const savedQs = d2.questions;
+ok("checkbox question keeps choices and key", savedQs[2].type==="checkbox" && savedQs[2].correct?.[0]===0);
+ok("short answer question kept", savedQs[3].type==="short");
 const bad = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{title:"x",instructions:"",webLink:"",questions:[{text:"Bad",type:"mc",options:["one"]}],instructionBlocks:[]});
 ok("MC needs two choices", bad.status===400);
 
@@ -64,6 +72,25 @@ await api(s2,"POST","/student/entries",{part:1,tag:"Aim",body:"Ben's private aim
 const annEntries = (await api(s,"GET","/student/entries?part=1")).json;
 ok("individual mode hides teammates' entries", annEntries.entries.length===1 && annEntries.entries[0].body.includes("Ann"));
 ok("individual mode says so", annEntries.entryMode==="individual");
+// Answers, immediate marking and scores.
+const qkeys = savedQs.map((q) => q.key);
+ok("saved questions have stable keys", qkeys.every(Boolean) && new Set(qkeys).size === qkeys.length);
+const ans1 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[0],value:0});
+ok("correct MC answer is marked correct", ans1.status===200 && ans1.json.correct===true);
+const ans2 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[1],value:1});
+ok("wrong TF answer is marked wrong", ans2.status===200 && ans2.json.correct===false);
+const ans3 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[2],value:[0]});
+ok("checkbox answer is marked", ans3.status===200 && ans3.json.correct===true);
+const ans4 = await api(s,"POST","/student/parts/1/answers",{key:qkeys[3],value:"Because one trial can be an outlier."});
+ok("short answer is saved unmarked", ans4.status===200 && ans4.json.correct===null);
+const badAnswer = await api(s,"POST","/student/parts/1/answers",{key:qkeys[0],value:9});
+ok("out-of-range choice is rejected", badAnswer.status===400);
+const storedAnswers = (await api(s,"GET","/student/entries?part=1")).json.answers;
+ok("answers are returned to the student", storedAnswers[qkeys[0]].correct===true && storedAnswers[qkeys[3]].value.includes("outlier"));
+const statusWithScores = (await api(t,"GET",`/teacher/sessions/${sid}/status`)).json;
+const annScore = statusWithScores.groups.flatMap(g=>g.members).find(m=>m.name==="Ann").scores.find(x=>x.part===1);
+ok("teacher sees the auto-marked score", annScore.graded===3 && annScore.correct===2 && annScore.answered===3);
+
 const groupSubmit = await api(s,"POST","/student/submit",{part:1,confirm:true});
 ok("group submission blocked in individual mode", groupSubmit.status===400);
 
@@ -75,6 +102,13 @@ const doc = files["word/document.xml"].toString();
 ok("Word document contains the student's work", doc.includes("Ann&apos;s private aim") || doc.includes("Ann's private aim"));
 ok("Word document has a title", doc.includes("Custom parts test"));
 
+const teacherDoc = await api(t,"GET",`/teacher/sessions/${sid}/export-instructions.docx`);
+const teacherFiles = teacherDoc.status===200 ? unzip(teacherDoc.buf) : {};
+const teacherXml = teacherFiles["word/document.xml"]?.toString() ?? "";
+ok("teacher can download all instructions in Word", teacherDoc.status===200 && !!teacherXml);
+ok("Word instructions include parts, tasks and questions", teacherXml.includes("Team Design Lab") && teacherXml.includes("Plan") && teacherXml.includes("control variable"));
+ok("Word instructions mark the answer key", teacherXml.includes("answer"));
+
 // Hint chatbot
 const pdf = HINT_PDF;
 const up = await fetch(`${BASE}/api/teacher/sessions/${sid}/parts/1/chat`,{method:"PUT",headers:{Cookie:Object.entries(t.cookies).map(([k,v])=>`${k}=${v}`).join("; "),"Content-Type":"application/octet-stream","X-Instruction-Filename":encodeURIComponent("answer-key.pdf")},body:pdf});
@@ -84,7 +118,17 @@ ok("student sees the hint helper flag", (await api(s,"GET","/student/state")).js
 const hint = await api(s,"POST","/student/parts/1/hint",{message:"What is the independent variable and what should stay the same?"});
 ok("hint helper replies", hint.status===200 && hint.json.reply.length>20);
 ok("hint never gives the answer", !/type of paper towel|mass of water absorbed|absorbs the most/i.test(hint.json.reply), hint.json.reply);
-console.log("   reply:", hint.json.reply.replace(/\n/g," | "));
+const rename = await api(t,"PATCH",`/teacher/sessions/${sid}/parts/1/chat`,{name:"Lab Buddy"});
+ok("teacher can name the general bot", rename.status===200 && rename.json.chat.botName==="Lab Buddy");
+ok("student sees the bot name", (await api(s,"GET","/student/state")).json.parts[0].hintChatName==="Lab Buddy");
+
+// Per-question hint bot
+const qChat = await fetch(`${BASE}/api/teacher/sessions/${sid}/parts/1/questions/${encodeURIComponent(qkeys[0])}/chat`,{method:"PUT",headers:{Cookie:Object.entries(t.cookies).map(([k,v])=>`${k}=${v}`).join("; "),"Content-Type":"application/octet-stream","X-Instruction-Filename":encodeURIComponent("q1-key.pdf")},body:pdf});
+const qChatJson = await qChat.json();
+ok("hint PDF can attach to one question", qChat.status===200 && qChatJson.chat.enabled===true);
+ok("student state lists the question bot", (await api(s,"GET","/student/state")).json.parts[0].questionHintKeys.includes(qkeys[0]));
+const qHint = await api(s,"POST",`/student/parts/1/questions/${encodeURIComponent(qkeys[0])}/hint`,{message:"Why is water volume the control?"});
+ok("question hint replies with a nudge", qHint.status===200 && qHint.json.reply.length>20 && !/volume of water must stay/i.test(qHint.json.reply));
 
 // Student-started timer + teacher unlock
 const timer = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1/timer`,{minutes:10,enforce:true,mode:"student"});

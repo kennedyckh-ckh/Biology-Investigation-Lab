@@ -1,11 +1,12 @@
 import { route, bad, notFound, str, partNo, type Ctx } from "../router";
 import { get, run, now, num } from "../db";
-import { requireStudent, assertStudentCanRead, ownSetupSession, mustBeActive } from "../authz";
-import { partTitle, LIMITS } from "../constants";
+import { requireStudent, assertStudentCanRead, assertStudentCanEdit, ownSetupSession, ownSession, mustBeActive, requireTeacher } from "../authz";
+import { partTitle, LIMITS, isAnswerable, choicesOf, isGraded, QUESTION_TYPES, type GuidingQuestion } from "../constants";
 import { receiveInstructionFile, removeInstructionFile } from "../instruction-files";
 import { extractPdfText } from "../pdf-text";
 import { passagesFromText, nudgeReply } from "../hintbot";
-import { chatEnabled } from "../sessions";
+import { chatEnabled, chatName, partConfig } from "../sessions";
+import { answerQuestion, answersFor, findQuestion, questionsOf } from "../questions";
 import { entriesWhere, readImage } from "../entries";
 import { docx, type DocBlock } from "../docx";
 import { plainText } from "../text";
@@ -38,7 +39,7 @@ route("PUT", "/teacher/sessions/:id/parts/:n/chat", async (ctx) => {
       sid, part, file.storageName, file.name, file.size, excerpt
     );
     if (old?.storage_name) removeInstructionFile(String(old.storage_name));
-    return { chat: { enabled: true, name: file.name, size: file.size } };
+    return { chat: { ...chatNameOf(sid, part), enabled: true, name: file.name, size: file.size } };
   } catch (error) {
     removeInstructionFile(file.storageName);
     throw error;
@@ -50,11 +51,17 @@ route("PATCH", "/teacher/sessions/:id/parts/:n/chat", (ctx) => {
   const sid = num(s.id);
   const part = partNo(ctx.params.n);
   const row = get("SELECT * FROM part_chat WHERE session_id=? AND part=?", sid, part);
-  if (!row) throw notFound("Upload a PDF before turning the hint chatbot on.");
-  const enabled = ctx.body?.enabled === true;
+  const botName = ctx.body?.name === undefined ? String(row?.bot_name ?? "").trim() : str(ctx.body.name, LIMITS.botNameMax, "Bot name", { optional: true }).trim();
+  if (!row) {
+    // A teacher can name the bot before uploading its PDF; it stays off until a PDF arrives.
+    if (ctx.body?.name === undefined) throw notFound("Upload a PDF before turning the hint chatbot on.");
+    run("INSERT INTO part_chat(session_id,part,enabled,storage_name,name,size,excerpt,bot_name) VALUES(?,?,0,'','',0,'',?)", sid, part, botName);
+    return { chat: { enabled: false, name: "", size: 0, botName: botName || "Hint helper" } };
+  }
+  const enabled = ctx.body?.enabled === undefined ? !!num(row.enabled) : ctx.body.enabled === true;
   if (enabled && !String(row.excerpt ?? "").trim()) throw bad("This PDF has no readable text. Replace it with a text-based PDF.", "pdf_no_text");
-  run("UPDATE part_chat SET enabled=? WHERE session_id=? AND part=?", enabled ? 1 : 0, sid, part);
-  return { chat: { enabled, name: String(row.name ?? ""), size: num(row.size) } };
+  run("UPDATE part_chat SET enabled=?, bot_name=? WHERE session_id=? AND part=?", enabled ? 1 : 0, botName, sid, part);
+  return { chat: { ...chatNameOf(sid, part), enabled, name: String(row.name ?? ""), size: num(row.size), botName } };
 });
 
 route("DELETE", "/teacher/sessions/:id/parts/:n/chat", (ctx) => {
@@ -64,7 +71,60 @@ route("DELETE", "/teacher/sessions/:id/parts/:n/chat", (ctx) => {
   const row = get("SELECT storage_name FROM part_chat WHERE session_id=? AND part=?", sid, part);
   run("DELETE FROM part_chat WHERE session_id=? AND part=?", sid, part);
   if (row?.storage_name) removeInstructionFile(String(row.storage_name));
-  return { chat: { enabled: false, name: "", size: 0 } };
+  return { chat: { enabled: false, name: "", size: 0, botName: "" } };
+});
+
+function chatNameOf(sessionId: number, part: number) {
+  return { botName: chatName(sessionId, part) };
+}
+
+/* ---------------- Teacher: one hint PDF for a specific guiding question ---------------- */
+
+function questionTarget(ctx: Ctx) {
+  const { s } = setupTarget(ctx);
+  const sid = num(s.id);
+  const part = partNo(ctx.params.n);
+  const key = decodeURIComponent(ctx.params.key);
+  const found = findQuestion(sid, part, key);
+  if (!found) throw notFound("That guiding question no longer exists. Save the part first, or reload the page.");
+  return { sid, part, key };
+}
+
+route("PUT", "/teacher/sessions/:id/parts/:n/questions/:key/chat", async (ctx) => {
+  const { sid, part, key } = questionTarget(ctx);
+  const file = await receiveInstructionFile(ctx.req, false, true);
+  try {
+    const data = fs.readFileSync(path.join(UPLOAD_DIR, "instructions", file.storageName));
+    const excerpt = extractPdfText(data);
+    if (excerpt.length < 60) throw bad("This PDF has no readable text (it may be a scan). Upload a text-based PDF, or export it again from Word or Google Docs.", "pdf_no_text");
+    const old = get("SELECT storage_name FROM question_chat WHERE session_id=? AND part=? AND question_key=?", sid, part, key);
+    run(
+      "INSERT INTO question_chat(session_id,part,question_key,enabled,name,size,storage_name,excerpt) VALUES(?,?,?,1,?,?,?,?) ON CONFLICT(session_id,part,question_key) DO UPDATE SET enabled=1,name=excluded.name,size=excluded.size,storage_name=excluded.storage_name,excerpt=excluded.excerpt",
+      sid, part, key, file.name, file.size, file.storageName, excerpt
+    );
+    if (old?.storage_name) removeInstructionFile(String(old.storage_name));
+    return { chat: { key, enabled: true, name: file.name, size: file.size } };
+  } catch (error) {
+    removeInstructionFile(file.storageName);
+    throw error;
+  }
+}, { binary: true });
+
+route("PATCH", "/teacher/sessions/:id/parts/:n/questions/:key/chat", (ctx) => {
+  const { sid, part, key } = questionTarget(ctx);
+  const row = get("SELECT * FROM question_chat WHERE session_id=? AND part=? AND question_key=?", sid, part, key);
+  if (!row) throw notFound("Upload a PDF before changing this question's hint bot.");
+  const enabled = ctx.body?.enabled === undefined ? !!num(row.enabled) : ctx.body.enabled === true;
+  run("UPDATE question_chat SET enabled=? WHERE session_id=? AND part=? AND question_key=?", enabled ? 1 : 0, sid, part, key);
+  return { chat: { key, enabled, name: String(row.name ?? ""), size: num(row.size) } };
+});
+
+route("DELETE", "/teacher/sessions/:id/parts/:n/questions/:key/chat", (ctx) => {
+  const { sid, part, key } = questionTarget(ctx);
+  const row = get("SELECT storage_name FROM question_chat WHERE session_id=? AND part=? AND question_key=?", sid, part, key);
+  run("DELETE FROM question_chat WHERE session_id=? AND part=? AND question_key=?", sid, part, key);
+  if (row?.storage_name) removeInstructionFile(String(row.storage_name));
+  return { chat: { key, enabled: false, name: "", size: 0 } };
 });
 
 /* ---------------- Student: ask the hint chatbot ---------------- */
@@ -89,6 +149,61 @@ route("POST", "/student/parts/:n/hint", (ctx) => {
   const row = get("SELECT excerpt FROM part_chat WHERE session_id=? AND part=?", sid, part);
   const passages = passagesFromText(String(row?.excerpt ?? ""));
   return { reply: nudgeReply(message, passages), at: now() };
+});
+
+/* ---------------- Student: answers to guiding questions, with immediate marking ---------------- */
+
+route("GET", "/student/parts/:n/answers", (ctx) => {
+  const sc = requireStudent(ctx);
+  const part = partNo(ctx.params.n);
+  assertStudentCanRead(sc, part);
+  const sid = num(sc.session.id);
+  const answers = answersFor(num(sc.student.id), part);
+  const graded = questionsOf(sid, part).filter((q) => isAnswerable(q.question.type));
+  return {
+    answers,
+    gradedTotal: graded.filter((q) => (q.question.correct?.length ?? 0) > 0).length,
+    questions: graded.map((q) => ({ key: q.key, type: q.question.type, taskId: q.taskId })),
+  };
+});
+
+route("POST", "/student/parts/:n/answers", (ctx) => {
+  const sc = requireStudent(ctx);
+  const part = partNo(ctx.params.n);
+  assertStudentCanEdit(sc, part);
+  const sid = num(sc.session.id);
+  const key = str(ctx.body?.key, 120, "Question");
+  const found = findQuestion(sid, part, key);
+  if (!found) throw notFound("That question is not part of this part any more.");
+  if (!isAnswerable(found.question.type)) throw bad("This question does not take an answer.", "question_not_answerable");
+  const { value, correct } = answerQuestion(found.question, ctx.body?.value);
+  run(
+    "INSERT INTO question_responses(session_id,part,student_id,question_key,value_json,correct,updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(student_id,part,question_key) DO UPDATE SET value_json=excluded.value_json, correct=excluded.correct, updated_at=excluded.updated_at",
+    sid, part, num(sc.student.id), key, JSON.stringify(value), correct === null ? null : correct ? 1 : 0, now()
+  );
+  return { key, value, correct, updatedAt: now() };
+});
+
+/* ---------------- Student: ask the hint bot attached to one guiding question ---------------- */
+
+route("POST", "/student/parts/:n/questions/:key/hint", (ctx) => {
+  const sc = requireStudent(ctx);
+  const part = partNo(ctx.params.n);
+  assertStudentCanRead(sc, part);
+  const sid = num(sc.session.id);
+  const key = decodeURIComponent(ctx.params.key);
+  const found = findQuestion(sid, part, key);
+  if (!found) throw notFound("That guiding question is not available.");
+  const row = get("SELECT enabled,excerpt FROM question_chat WHERE session_id=? AND part=? AND question_key=?", sid, part, key);
+  if (!row || !num(row.enabled) || !String(row.excerpt ?? "").trim()) throw notFound("There is no hint helper for this question.");
+  const message = str(ctx.body?.message, LIMITS.chatMessageMax, "Your question");
+  const throttle = `${num(sc.student.id)}:${part}:${key}`;
+  const t = Date.now();
+  const times = (recent.get(throttle) ?? []).filter((x) => t - x < 60_000);
+  if (times.length >= LIMITS.chatPerMinute) throw bad("Give the helper a moment. Try again in a minute.", "chat_slow_down");
+  times.push(t);
+  recent.set(throttle, times);
+  return { reply: nudgeReply(message, passagesFromText(String(row.excerpt))), at: now() };
 });
 
 /* ---------------- Student: download their submitted work as a Word document ---------------- */
@@ -179,6 +294,73 @@ route("GET", "/student/download.docx", (ctx) => {
 
   const buf = docx(blocks);
   const name = `${safeFile(String(sc.session.title))}_${safeFile(String(sc.student.name))}_${rawPart === "all" ? "all_parts" : `part_${rawPart}`}.docx`;
+  return new Response(new Uint8Array(buf), {
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "Content-Disposition": `attachment; filename="${name}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+});
+
+
+/* ---------------- Teacher: download all instructions and guiding questions as Word ---------------- */
+
+function questionBlocks(q: GuidingQuestion, number: number): DocBlock[] {
+  const format = QUESTION_TYPES.find((t) => t.value === q.type)?.label ?? "Open question";
+  const out: DocBlock[] = [{ kind: "paragraph", text: `${number}. ${q.text}` }];
+  const choices = choicesOf(q);
+  if (choices.length) {
+    out.push({
+      kind: "paragraph",
+      text: choices.map((c, i) => {
+        const mark = isGraded(q.type) && (q.correct ?? []).includes(i) ? "  ✓ answer" : "";
+        return `   ${String.fromCharCode(65 + i)}. ${c}${mark}`;
+      }).join("\n"),
+    });
+  }
+  out.push({ kind: "meta", text: `Format: ${format}${isGraded(q.type) && !(q.correct?.length) ? " · no answer key set" : ""}` });
+  return out;
+}
+
+route("GET", "/teacher/sessions/:id/export-instructions.docx", (ctx) => {
+  requireTeacher(ctx);
+  const s = ownSession(ctx, ctx.params.id);
+  const sid = num(s.id);
+  const blocks: DocBlock[] = [
+    { kind: "title", text: String(s.title) },
+    { kind: "subtitle", text: `Instructions and guiding questions${s.join_code ? ` · Join code ${s.join_code}` : ""}` },
+    { kind: "meta", text: `Exported ${when(now())}. Correct answers are marked “✓ answer”.` },
+  ];
+  for (const p of partConfig(sid)) {
+    blocks.push({ kind: "spacer" }, { kind: "heading", text: p.title });
+    if (p.instructions) blocks.push(...richParagraphs(p.instructions));
+    if (p.webLink) blocks.push({ kind: "meta", text: `Part link: ${p.webLink}` });
+    if (p.attachment) blocks.push({ kind: "meta", text: `Shared part file: ${p.attachment.name}` });
+    if (p.diagram) blocks.push({ kind: "meta", text: `Shared part diagram: ${p.diagram.name}` });
+
+    if (p.instructionBlocks.length) {
+      blocks.push({ kind: "subheading", text: "Tasks" });
+      p.instructionBlocks.forEach((t, i) => {
+        blocks.push({ kind: "subheading", text: `Task ${i + 1}${t.title ? `: ${t.title}` : ""}` });
+        if (t.text) blocks.push(...richParagraphs(t.text));
+        if (t.webLink) blocks.push({ kind: "meta", text: `Task link: ${t.webLink}` });
+        if (t.attachment) blocks.push({ kind: "meta", text: `Task diagram: ${t.attachment.name}` });
+        if (t.pdf) blocks.push({ kind: "meta", text: `Task PDF: ${t.pdf.name}` });
+        if (t.questions.length) {
+          blocks.push({ kind: "paragraph", text: "Guiding questions for this task" });
+          t.questions.forEach((q, qi) => blocks.push(...questionBlocks(q, qi + 1)));
+        }
+      });
+    }
+
+    blocks.push({ kind: "subheading", text: "Part-wide guiding questions" });
+    if (!p.questions.length) blocks.push({ kind: "meta", text: "No part-wide guiding questions." });
+    p.questions.forEach((q, i) => blocks.push(...questionBlocks(q, i + 1)));
+  }
+  blocks.push({ kind: "spacer" }, { kind: "meta", text: "Scientific Investigations · Innovations in Biology Investigations" });
+  const buf = docx(blocks);
+  const name = `${safeFile(String(s.title))}_instructions.docx`;
   return new Response(new Uint8Array(buf), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

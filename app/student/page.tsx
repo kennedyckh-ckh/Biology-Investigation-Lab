@@ -8,7 +8,7 @@ import { PartView, ReferencePanel } from "@/components/student/part-view";
 import { ClassBoard } from "@/components/student/class-board";
 import { QaWall } from "@/components/student/qa-wall";
 import { visibleStudentTab, WorkspaceNav, type StudentTab } from "@/components/student/workspace-nav";
-import { AiDeclarationPage, AiGuidePage } from "@/components/student/ai-pages";
+import { AiUsePage } from "@/components/student/ai-pages";
 import type { StateResp } from "@/components/student/types";
 
 export default function StudentPage() {
@@ -94,8 +94,7 @@ export default function StudentPage() {
             ))}
             {tab === "class" && <ClassBoard />}
             {tab === "qa" && <QaWall />}
-            {tab === "ai-guide" && <AiGuidePage />}
-            {tab === "ai-declare" && <AiDeclarationPage />}
+            {tab === "ai-use" && <AiUsePage />}
           </div>
           {hasRef && current && (
             <div className="xl:sticky xl:top-4 xl:self-start">

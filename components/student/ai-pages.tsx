@@ -6,6 +6,14 @@ import { WorkspaceHeading } from "@/components/workspace-icon";
 import { RichText } from "@/components/rich-text";
 
 /** Responsible-AI guidance written (or adapted from the draft) by the teacher. */
+/** One wall for both the guidance and the declaration, shown after the Class board. */
+export function AiUsePage() {
+  return <div className="space-y-5">
+    <AiGuidePage />
+    <AiDeclarationPage />
+  </div>;
+}
+
 export function AiGuidePage() {
   const { data, error, refresh } = usePoll<{ text: string }>("/student/ai-guide", 30000);
   if (error && !data) return <ErrorBox message={error.message} onRetry={refresh} />;

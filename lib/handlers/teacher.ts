@@ -4,13 +4,14 @@ import { requireTeacher, ownSession, ownSetupSession, ownGroup, mustBeActive, su
 import { createSession, cloneSession, partConfig, setQuestions, activeGroupIds, entryTagsFor, designHintsFor, designHintsVisible, instructionBlocksFor, studentPart, touchDesignTemplate, ensureDesignSession, saveTagHints, setTagHintsVisible, tagHintsFor, tagHintsVisible } from "../sessions";
 import { entriesWhere, deleteImageFile } from "../entries";
 import { classBoardFor, critiquePromptsOf, stageCritiquePrompts, reactionsFor } from "../sharing";
-import { LIMITS, PART_TITLES, ONLINE_WINDOW_MS, DEFAULT_CRITIQUE_PROMPTS, MAX_QUESTION_OPTIONS, OPTION_MAX, normaliseQuestion, type GuidingQuestion, type InstructionBlock } from "../constants";
+import { LIMITS, PART_TITLES, ONLINE_WINDOW_MS, DEFAULT_CRITIQUE_PROMPTS, MAX_QUESTION_OPTIONS, OPTION_MAX, normaliseQuestion, isGraded, type GuidingQuestion, type InstructionBlock } from "../constants";
 import { randomUUID } from "node:crypto";
 import { attachmentInfo, attachmentRow, downloadExtraFile, downloadInstructionFile, extraInfo, extraRow, receiveInstructionFile, removeInstructionFile, uploadsInProgress, type ExtraKind } from "../instruction-files";
 import { revokeStudentTokens } from "../auth";
 import { timerFor } from "../timers";
 import { plainText } from "../text";
 import { projectorData } from "../projector";
+import { scoresFor } from "../questions";
 
 /* ---------- Sessions list / create ---------- */
 route("GET", "/teacher/sessions", (ctx) => {
@@ -240,18 +241,35 @@ function questionList(raw: unknown, max: number, label: string): GuidingQuestion
   const out = (raw as unknown[]).map((value) => {
     if (typeof value !== "string" && (!value || typeof value !== "object" || Array.isArray(value))) throw bad(`${label} must be text or question objects.`);
     if (value && typeof value === "object") {
-      const v = value as { text?: unknown; type?: unknown; options?: unknown };
-      const type = v.type === "mc" ? "mc" : v.type === "tf" ? "tf" : "text";
+      const v = value as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown };
+      const type = v.type === "mc" || v.type === "checkbox" || v.type === "tf" || v.type === "short" ? v.type : "text";
       let options: string[] | undefined;
-      if (type === "mc") {
-        if (!Array.isArray(v.options)) throw bad("A multiple-choice question needs at least two options.");
+      if (type === "mc" || type === "checkbox") {
+        if (!Array.isArray(v.options)) throw bad("A multiple-choice or checkbox question needs at least two options.");
         options = (v.options as unknown[]).map((o) => str(o, OPTION_MAX, "Choice", { optional: true })).filter(Boolean).slice(0, MAX_QUESTION_OPTIONS);
-        if (options.length < 2) throw bad("A multiple-choice question needs at least two options.");
+        if (options.length < 2) throw bad("A multiple-choice or checkbox question needs at least two options.");
         if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) throw bad("Choices in one question must be different.");
       }
-      return { text: str(v.text, LIMITS.guidingQuestionMax, "Guiding question", { optional: true }), type, ...(options ? { options } : {}) } as GuidingQuestion;
+      let correct: number[] = [];
+      if (isGraded(type) && v.correct !== undefined) {
+        if (!Array.isArray(v.correct)) throw bad("The answer key must be a list of choice numbers.");
+        const count = type === "tf" ? 2 : options?.length ?? 0;
+        correct = Array.from(new Set((v.correct as unknown[]).map((n) => Number(n))))
+          .filter((n) => Number.isInteger(n) && n >= 0 && n < count)
+          .sort((a, b) => a - b);
+        if (type !== "checkbox") correct = correct.slice(0, 1);
+      }
+      const qid = typeof v.qid === "string" && /^[A-Za-z0-9-]{4,64}$/.test(v.qid) ? v.qid : randomUUID();
+      return {
+        text: str(v.text, LIMITS.guidingQuestionMax, "Guiding question", { optional: true }),
+        type,
+        ...(options ? { options } : {}),
+        ...(isGraded(type) && correct.length ? { correct } : {}),
+        qid,
+      } as GuidingQuestion;
     }
-    return normaliseQuestion(str(value, LIMITS.guidingQuestionMax, label, { optional: true }));
+    const q = normaliseQuestion(str(value, LIMITS.guidingQuestionMax, label, { optional: true }));
+    return { ...q, qid: q.qid || randomUUID() };
   }).filter((q) => q.text);
   if (out.length > max) throw bad(`Use at most ${max} guiding questions.`);
   return out;
@@ -517,8 +535,11 @@ route("DELETE", "/teacher/sessions/:id", (ctx) => {
   if (s.status !== "archived") throw forbidden("Archive the session first; only archived sessions can be deleted.", "not_archived");
   if (ctx.body?.confirmTitle !== s.title) throw bad("Type the session title to confirm deletion.", "confirm_required");
   const files = all("SELECT image_file FROM entries WHERE session_id=? AND image_file IS NOT NULL", num(s.id));
-  const attachments = all("SELECT storage_name FROM instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM task_instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM extra_instruction_files WHERE session_id=? UNION ALL SELECT storage_name FROM part_chat WHERE session_id=?", num(s.id), num(s.id), num(s.id), num(s.id));
-  tx(() => run("DELETE FROM sessions WHERE id=?", num(s.id)));
+  const attachments = all("SELECT storage_name FROM instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM task_instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM extra_instruction_files WHERE session_id=? UNION ALL SELECT storage_name FROM part_chat WHERE session_id=? UNION ALL SELECT storage_name FROM question_chat WHERE session_id=?", num(s.id), num(s.id), num(s.id), num(s.id), num(s.id));
+  tx(() => {
+    run("DELETE FROM question_chat WHERE session_id=?", num(s.id));
+    run("DELETE FROM sessions WHERE id=?", num(s.id));
+  });
   files.forEach((f) => deleteImageFile(String(f.image_file)));
   attachments.forEach((f) => removeInstructionFile(String(f.storage_name)));
   audit("staff", ctx.auth.staff!.id, "session.delete", `session:${num(s.id)}`);
@@ -643,6 +664,7 @@ route("GET", "/teacher/sessions/:id/status", (ctx) => {
       online: !!m.last_beat && now() - num(m.last_beat) < ONLINE_WINDOW_MS,
       individualSubmissions: [1, 2, 3].map((part) => ({ part, ...individualSubmissionInfo(num(m.id), part) })),
       timers: [1, 2, 3].map((part) => ({ part, ...timerFor(sid, part, num(m.id)) })),
+      scores: scoresFor(num(m.id), sid),
     }));
     const parts = [1, 2, 3].map((part) => ({
       part,

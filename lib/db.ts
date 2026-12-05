@@ -107,6 +107,27 @@ CREATE TABLE IF NOT EXISTS session_questions(
   position INTEGER NOT NULL,
   text TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS question_chat(
+  session_id INTEGER NOT NULL,
+  part INTEGER NOT NULL,
+  question_key TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  name TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0,
+  storage_name TEXT NOT NULL DEFAULT '',
+  excerpt TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(session_id, part, question_key)
+);
+CREATE TABLE IF NOT EXISTS question_responses(
+  session_id INTEGER NOT NULL,
+  part INTEGER NOT NULL,
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  question_key TEXT NOT NULL,
+  value_json TEXT NOT NULL DEFAULT 'null',
+  correct INTEGER,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(student_id, part, question_key)
+);
 CREATE TABLE IF NOT EXISTS part_chat(
   session_id INTEGER NOT NULL,
   part INTEGER NOT NULL CHECK(part IN (1,2,3)),
@@ -115,6 +136,7 @@ CREATE TABLE IF NOT EXISTS part_chat(
   name TEXT NOT NULL DEFAULT '',
   size INTEGER NOT NULL DEFAULT 0,
   excerpt TEXT NOT NULL DEFAULT '',
+  bot_name TEXT NOT NULL DEFAULT '',
   PRIMARY KEY(session_id, part),
   FOREIGN KEY(session_id, part) REFERENCES session_parts(session_id, part) ON DELETE CASCADE
 );
@@ -437,6 +459,11 @@ function migrate(db: DB) {
   const qCols = new Set(db.prepare("PRAGMA table_info(session_questions)").all().map((c) => String(c.name)));
   if (!qCols.has("qtype")) db.exec("ALTER TABLE session_questions ADD COLUMN qtype TEXT NOT NULL DEFAULT 'text'");
   if (!qCols.has("options_json")) db.exec("ALTER TABLE session_questions ADD COLUMN options_json TEXT NOT NULL DEFAULT '[]'");
+  // Stable question IDs, answer keys and the optional per-question hint bot.
+  if (!qCols.has("qid")) db.exec("ALTER TABLE session_questions ADD COLUMN qid TEXT NOT NULL DEFAULT ''");
+  if (!qCols.has("correct_json")) db.exec("ALTER TABLE session_questions ADD COLUMN correct_json TEXT NOT NULL DEFAULT '[]'");
+  const chatCols = new Set(db.prepare("PRAGMA table_info(part_chat)").all().map((c) => String(c.name)));
+  if (!chatCols.has("bot_name")) db.exec("ALTER TABLE part_chat ADD COLUMN bot_name TEXT NOT NULL DEFAULT ''");
 }
 
 type G = typeof globalThis & { __db?: DB };

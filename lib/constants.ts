@@ -16,14 +16,34 @@ export const TAGS = [
 export type Tag = (typeof TAGS)[number];
 export type PeerReaction = "like" | "heart";
 export interface InstructionFile { name: string; size: number; url: string; previewUrl: string | null }
-export type QuestionType = "text" | "mc" | "tf";
+export type QuestionType = "text" | "short" | "mc" | "checkbox" | "tf";
 
-/** A guiding question. "text" is the original free-text prompt; "mc" offers choices; "tf" is a True/False prompt. */
+/** A guiding question. "text" is a discussion prompt; the other formats collect an answer students can submit. */
 export interface GuidingQuestion {
   text: string;
   type: QuestionType;
-  /** Choices for a multiple-choice question. Ignored for "text" and "tf". */
+  /** Choices for multiple-choice and checkbox questions. */
   options?: string[];
+  /** Indexes of the correct choices. Used for immediate auto-marking of mc, checkbox and tf. */
+  correct?: number[];
+  /** Stable identifier so a student's answer and a per-question hint bot survive editing. */
+  qid?: string;
+  /** Server-computed key (not stored). */
+  key?: string;
+}
+
+export const GRADED_TYPES: QuestionType[] = ["mc", "checkbox", "tf"];
+
+/** True when the answer is collected and can be marked automatically if the teacher supplies a key. */
+export function isAnswerable(type: QuestionType): boolean {
+  return type !== "text";
+}
+export function isGraded(type: QuestionType): boolean {
+  return GRADED_TYPES.includes(type);
+}
+export function choicesOf(q: GuidingQuestion): string[] {
+  if (q.type === "tf") return ["True", "False"];
+  return q.options ?? [];
 }
 
 export interface InstructionBlock { id: string; title: string; text: string; webLink: string; questions: GuidingQuestion[]; attachment?: InstructionFile | null; pdf?: InstructionFile | null }
@@ -49,8 +69,10 @@ export function partTitle(part: number, custom?: unknown): string {
 }
 
 export const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
-  { value: "text", label: "Open question" },
-  { value: "mc", label: "Multiple choice" },
+  { value: "text", label: "Discussion (no answer box)" },
+  { value: "short", label: "Short answer" },
+  { value: "mc", label: "Multiple choice (one)" },
+  { value: "checkbox", label: "Checkboxes (one or more)" },
   { value: "tf", label: "True / False" },
 ];
 
@@ -60,12 +82,23 @@ export const OPTION_MAX = 200;
 /** Accepts questions stored by earlier versions (plain strings) and normalises them. */
 export function normaliseQuestion(raw: unknown): GuidingQuestion {
   if (typeof raw === "string") return { text: raw, type: "text" };
-  const q = (raw ?? {}) as { text?: unknown; type?: unknown; options?: unknown };
-  const type: QuestionType = q.type === "mc" ? "mc" : q.type === "tf" ? "tf" : "text";
-  const options = type === "mc" && Array.isArray(q.options)
+  const q = (raw ?? {}) as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown };
+  const type: QuestionType = q.type === "mc" || q.type === "checkbox" || q.type === "tf" || q.type === "short" ? q.type : "text";
+  const withChoices = type === "mc" || type === "checkbox";
+  const options = withChoices && Array.isArray(q.options)
     ? q.options.map((o) => String(o)).filter((o) => o.trim()).slice(0, MAX_QUESTION_OPTIONS)
     : [];
-  return { text: String(q.text ?? ""), type, ...(type === "mc" ? { options } : {}) };
+  const correct = Array.isArray(q.correct)
+    ? (q.correct as unknown[]).map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n < (type === "tf" ? 2 : options.length))
+    : [];
+  const qid = typeof q.qid === "string" && /^[A-Za-z0-9-]{4,64}$/.test(q.qid) ? q.qid : undefined;
+  return {
+    text: String(q.text ?? ""),
+    type,
+    ...(withChoices ? { options } : {}),
+    ...(isGraded(type) && correct.length ? { correct } : {}),
+    ...(qid ? { qid } : {}),
+  };
 }
 
 export const DEFAULT_CRITIQUE_PROMPTS = [
@@ -103,6 +136,9 @@ export const LIMITS = {
   taskQuestionCount: 20,
   chatMessageMax: 600,
   chatPerMinute: 10,
+  botNameMax: 40,
+  shortAnswerMax: 1500,
+  questionHintCount: 20,
   entryTagMax: 60,
   entryTagCount: 30,
   designHintMax: 500,

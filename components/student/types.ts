@@ -29,7 +29,10 @@ export interface PartInfo {
   attachment?: InstructionFile | null;
   diagram?: InstructionFile | null;
   designTagHints?: DesignTagHint[];
-  questions?: (GuidingQuestion & { id: number })[];
+  questions?: (GuidingQuestion & { id: number; key: string })[];
+  questionHintKeys?: string[];
+  /** The teacher's name for this part's hint helper. */
+  hintChatName?: string;
   entryTags?: string[];
   /** "individual": each student writes and sees only their own entries in this part. */
   entryMode?: "group" | "individual";

@@ -281,6 +281,11 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
                                   </button>
                                   {my.status === "submitted" && !archived && <button className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-medium text-slate-700 hover:bg-slate-50" onClick={() => reopenOne(m.id, p.part, m.name)}>Unlock to resubmit</button>}
                                 </>) : <span className="text-slate-500">Not submitted</span>}
+                                  {!!m.scores?.[p.part - 1]?.graded && (
+                                    <span className={`badge ${m.scores[p.part - 1].answered ? "bg-blue-100 text-blue-900" : "bg-slate-100 text-slate-600"}`}>
+                                      Quiz {m.scores[p.part - 1].correct}/{m.scores[p.part - 1].graded}
+                                    </span>
+                                  )}
                                   {studentStarted && (() => {
                                     const st2 = m.timers?.[p.part - 1];
                                     if (!st2) return null;

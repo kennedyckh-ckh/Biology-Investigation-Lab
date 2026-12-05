@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { api, usePoll, fmtTime, ApiError } from "@/lib/client/api";
 import { EnlargeView, EntryBody, TagBadge, Modal, Spinner, ErrorBox, Empty, useToast, type TableData } from "@/components/ui";
 import { partIcon, WorkspaceHeading, WorkspaceIcon } from "@/components/workspace-icon";
-import type { DesignTagHint, GuidingQuestion, InstructionFile } from "@/lib/constants";
+import { choicesOf, isAnswerable, type DesignTagHint, type GuidingQuestion, type InstructionFile } from "@/lib/constants";
 import { RichText } from "@/components/rich-text";
 import { plainText } from "@/lib/text";
 import { useServerNow } from "@/lib/client/clock";
@@ -18,35 +18,109 @@ interface EntriesResp {
   editing: { studentId: number; name: string; entryId: number }[];
   submission: Submission;
   individualSubmission: Submission;
+  answers?: Record<string, { value: unknown; correct: boolean | null; updatedAt: number }>;
+}
+
+export interface QaRuntime {
+  part: number;
+  answers: Record<string, { value: unknown; correct: boolean | null }>;
+  readOnly: boolean;
+  onAnswer: (key: string, value: unknown) => void;
+  hintKeys: string[];
+  botName: string;
 }
 
 function QuestionChoices({ q }: { q: GuidingQuestion }) {
-  if (q.type === "tf") {
-    return <div className="mt-1.5 flex gap-2" aria-hidden="true">
-      {["True", "False"].map((label) => <span key={label} className="rounded-full border border-blue-300 bg-white px-3 py-0.5 text-xs font-semibold text-blue-900">{label}</span>)}
-    </div>;
-  }
-  if (q.type === "mc" && q.options?.length) {
-    return <ol className="mt-1.5 space-y-0.5 text-sm text-slate-700">
-      {q.options.map((opt, i) => (
-        <li key={i} className="flex gap-2"><span aria-hidden="true" className="font-bold text-blue-800">{String.fromCharCode(65 + i)}</span><span className="break-words">{opt}</span></li>
-      ))}
-    </ol>;
-  }
-  return null;
+  const choices = choicesOf(q);
+  if (!choices.length) return null;
+  return <ol className="mt-1.5 space-y-0.5 text-sm text-slate-700">
+    {choices.map((opt, i) => (
+      <li key={i} className="flex gap-2">
+        <span aria-hidden="true" className="font-bold text-blue-800">{q.type === "tf" ? (i === 0 ? "T" : "F") : String.fromCharCode(65 + i)}</span>
+        <span className="break-words">{opt}</span>
+      </li>
+    ))}
+  </ol>;
 }
 
-function GuidingQuestions({ qs, task = false }: { qs: (GuidingQuestion & { id?: number })[]; task?: boolean }) {
+function AnswerFeedback({ answer }: { answer?: { correct: boolean | null } }) {
+  if (!answer) return null;
+  if (answer.correct === true) return <span className="badge bg-emerald-100 text-emerald-800" role="status">✓ Correct</span>;
+  if (answer.correct === false) return <span className="badge bg-amber-100 text-amber-900" role="status">Not yet</span>;
+  return <span className="badge bg-slate-100 text-slate-600" role="status">Saved</span>;
+}
+
+function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: QaRuntime }) {
+  const key = q.key;
+  const answer = key ? qa.answers[key] : undefined;
+  const choices = choicesOf(q);
+  const [short, setShort] = useState(typeof answer?.value === "string" ? answer.value : "");
+  useEffect(() => { setShort(typeof answer?.value === "string" ? answer.value : ""); }, [answer?.value]);
+  if (!key || !isAnswerable(q.type)) return <QuestionChoices q={q} />;
+  const readOnly = qa.readOnly;
+  const save = (value: unknown) => qa.onAnswer(key, value);
+  const hint = qa.hintKeys.includes(key) && <HintChat compact path={`/student/parts/${qa.part}/questions/${encodeURIComponent(key)}/hint`} title={`Ask ${qa.botName} about this question`} />;
+
+  if (q.type === "short") {
+    return <div className="mt-2 space-y-1.5">
+      <textarea className="input min-h-20 text-sm" value={short} maxLength={1500} disabled={readOnly}
+        placeholder="Write your answer here" aria-label={`Answer: ${q.text}`}
+        onChange={(e) => setShort(e.target.value)} />
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="btn-secondary btn-sm" disabled={readOnly || short.trim() === (typeof answer?.value === "string" ? answer.value : "")}
+          onClick={() => save(short.trim())}>Save answer</button>
+        <AnswerFeedback answer={answer} />
+      </div>
+      {hint}
+    </div>;
+  }
+
+  const value = answer?.value;
+  if (q.type === "checkbox") {
+    const selected = Array.isArray(value) ? (value as number[]) : [];
+    return <div className="mt-2 space-y-1.5">
+      <fieldset className="space-y-1" disabled={readOnly}>
+        <legend className="sr-only">Choose one or more answers</legend>
+        {choices.map((opt, i) => (
+          <label key={i} className="flex items-start gap-2 rounded-md bg-white/70 px-2 py-1 text-sm text-slate-800">
+            <input type="checkbox" className="mt-0.5 accent-blue-700" checked={selected.includes(i)}
+              onChange={(e) => save(e.target.checked ? [...selected, i].sort((a, b) => a - b) : selected.filter((x) => x !== i))} />
+            <span className="break-words"><b className="mr-1 text-blue-800">{String.fromCharCode(65 + i)}.</b>{opt}</span>
+          </label>
+        ))}
+      </fieldset>
+      <AnswerFeedback answer={answer} />
+      {hint}
+    </div>;
+  }
+
+  // mc and tf: one choice.
+  return <div className="mt-2 space-y-1.5">
+    <fieldset className="space-y-1" disabled={readOnly}>
+      <legend className="sr-only">Choose one answer</legend>
+      {choices.map((opt, i) => (
+        <label key={i} className="flex items-start gap-2 rounded-md bg-white/70 px-2 py-1 text-sm text-slate-800">
+          <input type="radio" name={key} className="mt-0.5 accent-blue-700" checked={value === i} onChange={() => save(i)} />
+          <span className="break-words"><b className="mr-1 text-blue-800">{q.type === "tf" ? (i === 0 ? "True" : "False") : `${String.fromCharCode(65 + i)}.`}</b>{q.type === "tf" ? "" : opt}</span>
+        </label>
+      ))}
+    </fieldset>
+    <AnswerFeedback answer={answer} />
+    {hint}
+  </div>;
+}
+
+function GuidingQuestions({ qs, task = false, qa }: { qs: (GuidingQuestion & { id?: number })[]; task?: boolean; qa?: QaRuntime }) {
   if (!qs.length) return null;
   return (
     <div className={task ? "mt-3 border-l-2 border-blue-400 bg-white/75 px-3 py-2" : "mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4"}>
       {task ? <h6 className="flex items-center gap-2 text-sm font-semibold text-blue-950"><WorkspaceIcon name="question" className="h-4 w-4 text-blue-700" />Guiding questions</h6>
         : <WorkspaceHeading as="h4" icon="question">Part-wide guiding questions</WorkspaceHeading>}
-      <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm text-blue-950">
+      <ol className="mt-2 list-decimal space-y-3 pl-5 text-sm text-blue-950">
         {qs.map((q, i) => (
-          <li key={q.id ?? i} className="break-words">
+          <li key={q.id ?? q.key ?? i} className="break-words">
             {q.text}
-            <QuestionChoices q={q} />
+            {qa ? <QuestionAnswer q={q} qa={qa} /> : <QuestionChoices q={q} />}
           </li>
         ))}
       </ol>
@@ -124,7 +198,7 @@ function ResourceLink({ url, label }: { url: string; label: string }) {
   </a>;
 }
 
-export function StudentPartInstructions({ info }: { info: PartInfo }) {
+export function StudentPartInstructions({ info, qa }: { info: PartInfo; qa?: QaRuntime }) {
   if (info.locked) return (
     <div className="card flex flex-col items-center gap-3 py-16 text-center">
       <WorkspaceHeading icon="lock">{info.title}</WorkspaceHeading>
@@ -151,7 +225,7 @@ export function StudentPartInstructions({ info }: { info: PartInfo }) {
             <li key={id} className="rounded-lg border border-blue-100 bg-blue-50/60 p-3 sm:p-4">
               <h5 className="break-words text-sm font-semibold text-blue-950">Task {i + 1}{title ? `: ${title}` : ""}</h5>
               <RichText text={text} className="mt-1 space-y-1 text-sm leading-relaxed text-slate-700" />
-              <GuidingQuestions qs={questions} task />
+              <GuidingQuestions qs={questions} task qa={qa} />
               {attachment && <InstructionResource key={attachment.previewUrl ?? attachment.name} file={attachment} title={`Task ${i + 1} diagram${title ? `: ${title}` : ""}`} />}
               {pdf && <PdfResource file={pdf} title={`Task ${i + 1} PDF`} />}
               {webLink && <ResourceLink url={webLink} label="Open task resource" />}
@@ -161,7 +235,7 @@ export function StudentPartInstructions({ info }: { info: PartInfo }) {
       </div>
     )}
     {!info.instructions && !info.instructionBlocks?.length && !info.attachment && !info.diagram && !info.webLink && !info.questions?.length && <p className="mt-2 text-sm text-slate-600">No instructions yet.</p>}
-    <GuidingQuestions qs={info.questions ?? []} />
+    <GuidingQuestions qs={info.questions ?? []} qa={qa} />
     <p className="mt-3 text-[11px] text-slate-500">Copying is turned off for the task text. Answer in your own words.</p>
   </section>;
 }
@@ -271,6 +345,17 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
     [setData, refresh]
   );
 
+  // Guiding-question answers save on every change and come back marked when the teacher set an answer key.
+  const answers = data?.answers ?? {};
+  const onAnswer = useCallback(async (key: string, value: unknown) => {
+    try {
+      const r = await api<{ key: string; value: unknown; correct: boolean | null; updatedAt: number }>("POST", `/student/parts/${info.part}/answers`, { key, value });
+      setData((cur) => cur ? { ...cur, answers: { ...(cur.answers ?? {}), [r.key]: { value: r.value, correct: r.correct, updatedAt: r.updatedAt } } } : cur);
+    } catch (e) {
+      toast((e as ApiError).message, "err");
+    }
+  }, [info.part, setData, toast]);
+
   // Presence heartbeat: lets teammates (and the submit check) know someone has unsaved work.
   const editingIds = Object.values(editingMap);
   const isEditing = editingIds.length > 0;
@@ -334,10 +419,30 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
 
   const newKey = () => `new-${Math.random().toString(36).slice(2, 10)}`;
   const entryCount = (data?.entries.length ?? 0) + drafts.filter((d) => d.entry === null).length;
+  const qa: QaRuntime = {
+    part: info.part,
+    answers,
+    readOnly,
+    onAnswer: (key, value) => { void onAnswer(key, value); },
+    hintKeys: info.questionHintKeys ?? [],
+    botName: info.hintChatName || "the hint helper",
+  };
+  const allQuestions = [
+    ...(info.questions ?? []),
+    ...(info.instructionBlocks ?? []).flatMap((b) => b.questions ?? []),
+  ].filter((q) => (q.correct?.length ?? 0) > 0 && !!q.key);
+  const marked = allQuestions.map((q) => answers[q.key!]).filter(Boolean);
+  const correctCount = marked.filter((a) => a.correct === true).length;
 
   return (
     <div className="space-y-5">
-      <StudentPartInstructions info={info} />
+      <StudentPartInstructions info={info} qa={qa} />
+      {allQuestions.length > 0 && marked.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white p-3 text-sm" role="status">
+          <span className="font-semibold text-blue-950">Auto-marked answers: {correctCount} of {allQuestions.length} correct</span>
+          <span className="text-xs text-slate-600">You can change your answers any time before you submit.</span>
+        </div>
+      )}
       {timer && (notStarted
         ? <StartTimerCard minutes={Math.round((timer.durationMs ?? 0) / 60000)} enforce={timer.enforce} busy={startBusy} onStart={() => setConfirmStart(true)} />
         : <TimerBanner timer={timer} now={clock} />)}
@@ -374,7 +479,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
       {individualOnly
         ? <div className="rounded-xl border border-blue-100 bg-white p-3"><WorkspaceHeading icon="entries">My entries</WorkspaceHeading></div>
         : <GroupEntryHeading info={info} />}
-      {info.hintChat && !info.locked && <HintChat part={info.part} />}
+      {info.hintChat && !info.locked && <HintChat path={`/student/parts/${info.part}/hint`} title={`Stuck? Ask ${info.hintChatName || "for a hint"}`} />}
       {!readOnly && (
         <p className="-mt-2 text-xs text-slate-600">
           Your work saves as you type, and <b>Save draft</b> on an entry saves it right away. Nothing is handed in until you press Submit. Your teacher can see when text is pasted into an entry and how it changed while you wrote.
