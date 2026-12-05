@@ -8,6 +8,7 @@ import { partIcon, WorkspaceHeading, WorkspaceIcon } from "@/components/workspac
 import type { PeerReaction } from "@/lib/constants";
 
 interface ClassResp {
+  closed?: boolean;
   anonymised: boolean;
   shares: {
     shareId: number;
@@ -32,6 +33,12 @@ export function ClassBoard({ previewEndpoint }: { previewEndpoint?: string } = {
   if (loading && !data) return <Spinner />;
   if (error && !data) return <ErrorBox message={error.message} onRetry={refresh} />;
   if (!data) return null;
+  if (data.closed) return (
+    <div className="card space-y-2 text-center" role="status">
+      <WorkspaceHeading as="h4" icon="lock" >Class wall is closed</WorkspaceHeading>
+      <p className="text-sm text-slate-600">Your teacher has closed the class wall for now. It will open again when your teacher turns it back on.</p>
+    </div>
+  );
   const discussion = data.ai.filter((a) => a.kind === "discussion_points");
   const summaries = data.ai.filter((a) => a.kind !== "discussion_points");
   return (

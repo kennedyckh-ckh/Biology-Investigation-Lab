@@ -66,7 +66,10 @@ async function main() {
   const [gA, gB, gC] = S2.groups.map((g) => g.id);
   const join = (who, name, no, g) => api(who, "POST", "/student/join", { code: S.joinCode, name, class: "8Z", classNo: no, groupId: g });
   const a1 = actor("a1"), a2 = actor("a2"), b1 = actor("b1");
-  eq("students join", [(await join(a1, "Alice Lee", "1", gA)).status, (await join(a2, "Ben Wong", "2", gA)).status, (await join(b1, "Cara Chan", "3", gB)).status].join(","), "200,200,200");
+  const a1Join = await join(a1, "Alice Lee", "1", gA);
+  const a2Join = await join(a2, "Ben Wong", "2", gA);
+  const b1Join = await join(b1, "Cara Chan", "3", gB);
+  eq("students join", [a1Join.status, a2Join.status, b1Join.status].join(","), "200,200,200");
   const add = (who, part, tag, body) => api(who, "POST", "/student/entries", { part, tag, body });
 
   /* ------------------------------------------------------------------ */
@@ -182,8 +185,7 @@ async function main() {
     const late = await add(a1, 1, "Overall design", "after the deadline");
     eq("after a closing timer ends, adding an entry is refused", late.json?.error, "time_up");
     eq("editing an entry is refused too", (await api(a1, "PATCH", `/student/entries/${e1.id}`, { body: "changed late" })).json?.error, "time_up");
-    eq("individual submit is refused", (await api(a1, "POST", "/student/submit-individual", { part: 1, confirm: true })).json?.error, "time_up");
-    eq("group submit is refused", (await api(a1, "POST", "/student/submit", { part: 1, confirm: true })).json?.error, "time_up");
+    eq("submitting is refused after the timer ends by default", (await api(a2, "POST", "/student/submit-individual", { part: 1, confirm: true })).json?.error, "time_up");
     eq("the saved entry is untouched", (await api(a1, "GET", "/student/entries?part=1")).json.entries.find((e) => e.id === e1.id).body, fmt);
     check("student state reports the timer as expired", (await api(a1, "GET", "/student/state")).json.parts[0].timer.expired === true);
     await api(t1, "POST", `${timer}/extend`, { minutes: 5 });

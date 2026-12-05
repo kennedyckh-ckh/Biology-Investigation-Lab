@@ -3,7 +3,6 @@ import { all, get, run, tx, now, num } from "../db";
 import {
   requireStudent,
   assertStudentCanRead,
-  assertStudentCanEdit,
   assertStudentCanEditOwnWork,
   individualSubmissionInfo,
   submissionInfo,
@@ -15,9 +14,9 @@ import { entryTagsFor, entriesEnabledFor, studentPart } from "../sessions";
 import { classBoardFor, critiquePromptsOf, reactionsFor } from "../sharing";
 import { attachmentRow, downloadExtraFile, downloadInstructionFile, extraRow } from "../instruction-files";
 import { LIMITS, ONLINE_WINDOW_MS, partTitle } from "../constants";
-import { assertTimeLeft } from "../timers";
 import { aiPolicyFor } from "../ai-policy";
-import { answersFor } from "../questions";
+import { answerSubmissionInfo, answersFor } from "../questions";
+import { assertSubmissionAllowed } from "../timers";
 
 route("GET", "/student/state", (ctx) => {
   const sc = requireStudent(ctx, { allowArchived: true, allowUnassigned: true });
@@ -106,6 +105,7 @@ route("GET", "/student/entries", (ctx) => {
   return {
     entries, editing, entryMode: mode, entriesEnabled: entriesOn,
     answers: answersFor(num(sc.student.id), part),
+    answerSubmission: answerSubmissionInfo(num(sc.student.id), part),
     submission: submissionInfo(num(sc.group.id), part),
     individualSubmission: individualSubmissionInfo(num(sc.student.id), part),
   };
@@ -249,7 +249,9 @@ route("POST", "/student/submit", (ctx) => {
   const b = ctx.body || {};
   const part = partNo(b.part);
   if (b.confirm !== true) throw bad("Please confirm the submission", "confirm_required");
-  assertStudentCanEdit(sc, part);
+  assertStudentCanRead(sc, part);
+  assertSubmissionAllowed(num(sc.session.id), part, num(sc.student.id));
+  if (submissionInfo(num(sc.group.id), part).status === "submitted") throw forbidden("Your group has already submitted this part. Ask your teacher to unlock it for revisions.", "part_submitted");
   if (!entriesEnabledFor(num(sc.session.id), part))
     throw forbidden("This part only asks you to answer the guiding questions; there are no entries to submit.", "entries_disabled");
   if (entryModeOf(num(sc.session.id), part) === "individual")
@@ -280,8 +282,8 @@ route("POST", "/student/submit-individual", (ctx) => {
   const part = partNo(ctx.body?.part);
   if (ctx.body?.confirm !== true) throw bad("Please confirm your individual submission.", "confirm_required");
   assertStudentCanRead(sc, part);
+  assertSubmissionAllowed(num(sc.session.id), part, num(sc.student.id));
   if (!entriesEnabledFor(num(sc.session.id), part)) throw forbidden("This part only asks you to answer the guiding questions; there is nothing to submit.", "entries_disabled");
-  assertTimeLeft(num(sc.session.id), part, 0, num(sc.student.id));
   const studentId = num(sc.student.id);
   return tx(() => {
     const latest = individualSubmissionInfo(studentId, part);

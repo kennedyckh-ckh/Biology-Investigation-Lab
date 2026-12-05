@@ -16,7 +16,7 @@ export const TAGS = [
 export type Tag = (typeof TAGS)[number];
 export type PeerReaction = "like" | "heart";
 export interface InstructionFile { name: string; size: number; url: string; previewUrl: string | null }
-export type QuestionType = "text" | "short" | "long" | "mc" | "checkbox" | "tf";
+export type QuestionType = "text" | "short" | "long" | "photo" | "mc" | "checkbox" | "tf";
 
 /** A guiding question. "text" is a discussion prompt; the other formats collect an answer students can submit. */
 export interface GuidingQuestion {
@@ -74,6 +74,7 @@ export const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
   { value: "text", label: "Discussion (no answer box)" },
   { value: "short", label: "Short answer" },
   { value: "long", label: "Extended response" },
+  { value: "photo", label: "Photo only" },
   { value: "mc", label: "Multiple choice (one)" },
   { value: "checkbox", label: "Checkboxes (one or more)" },
   { value: "tf", label: "True / False" },
@@ -86,7 +87,7 @@ export const OPTION_MAX = 200;
 export function normaliseQuestion(raw: unknown): GuidingQuestion {
   if (typeof raw === "string") return { text: raw, type: "text" };
   const q = (raw ?? {}) as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown; allowPhoto?: unknown };
-  const type: QuestionType = q.type === "mc" || q.type === "checkbox" || q.type === "tf" || q.type === "short" || q.type === "long" ? q.type : "text";
+  const type: QuestionType = q.type === "mc" || q.type === "checkbox" || q.type === "tf" || q.type === "short" || q.type === "long" || q.type === "photo" ? q.type : "text";
   const withChoices = type === "mc" || type === "checkbox";
   const options = withChoices && Array.isArray(q.options)
     ? q.options.map((o) => String(o)).filter((o) => o.trim()).slice(0, MAX_QUESTION_OPTIONS)

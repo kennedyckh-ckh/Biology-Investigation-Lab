@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS sessions(
   title TEXT NOT NULL,
   join_code TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','archived')),
+  class_wall_open INTEGER NOT NULL DEFAULT 1,
   source_template_id INTEGER,
   source_version INTEGER,
   pedagogy_notes TEXT NOT NULL DEFAULT '',
@@ -120,6 +121,15 @@ CREATE TABLE IF NOT EXISTS question_chat(
   storage_name TEXT NOT NULL DEFAULT '',
   excerpt TEXT NOT NULL DEFAULT '',
   PRIMARY KEY(session_id, part, question_key)
+);
+CREATE TABLE IF NOT EXISTS question_submissions(
+  student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+  part INTEGER NOT NULL,
+  revision INTEGER NOT NULL,
+  submitted_at INTEGER NOT NULL,
+  snapshot_json TEXT NOT NULL,
+  unlocked_at INTEGER,
+  PRIMARY KEY(student_id, part, revision)
 );
 CREATE TABLE IF NOT EXISTS question_responses(
   session_id INTEGER NOT NULL,
@@ -353,6 +363,7 @@ CREATE TABLE IF NOT EXISTS part_timers(
   started_at INTEGER NOT NULL,
   ends_at INTEGER NOT NULL,
   enforce INTEGER NOT NULL DEFAULT 0,
+  allow_submit_after INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(session_id, part)
 );
 /* What happened while a student wrote: pastes, drops, time away from the tab. Teacher-only. */
@@ -443,6 +454,7 @@ function migrate(db: DB) {
   if (!sessionCols.has("template_design")) db.exec("ALTER TABLE sessions ADD COLUMN template_design INTEGER NOT NULL DEFAULT 0");
   // Q&A wall: teachers can close it to new questions. Open by default.
   if (!sessionCols.has("qa_open")) db.exec("ALTER TABLE sessions ADD COLUMN qa_open INTEGER NOT NULL DEFAULT 1");
+  if (!sessionCols.has("class_wall_open")) db.exec("ALTER TABLE sessions ADD COLUMN class_wall_open INTEGER NOT NULL DEFAULT 1");
   // Optional email a student chooses to give so the teacher can send them their files later.
   if (!cols.has("email")) db.exec("ALTER TABLE students ADD COLUMN email TEXT NOT NULL DEFAULT ''");
   // Which groups a comparison or discussion draft covered (null = all groups).
@@ -451,6 +463,7 @@ function migrate(db: DB) {
   const timerCols = new Set(db.prepare("PRAGMA table_info(part_timers)").all().map((c) => String(c.name)));
   if (!timerCols.has("mode")) db.exec("ALTER TABLE part_timers ADD COLUMN mode TEXT NOT NULL DEFAULT 'class'");
   if (!timerCols.has("duration_ms")) db.exec("ALTER TABLE part_timers ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0");
+  if (!timerCols.has("allow_submit_after")) db.exec("ALTER TABLE part_timers ADD COLUMN allow_submit_after INTEGER NOT NULL DEFAULT 0");
   // A student-started timer can be reopened for one student (for example, they were disconnected when time ran out).
   const studentTimerCols = new Set(db.prepare("PRAGMA table_info(student_timers)").all().map((c) => String(c.name)));
   if (!studentTimerCols.has("unlocked_at")) db.exec("ALTER TABLE student_timers ADD COLUMN unlocked_at INTEGER");

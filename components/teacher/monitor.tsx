@@ -122,6 +122,13 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
     } catch (e) { toast((e as ApiError).message, "err"); }
     finally { setBusy(false); }
   }
+  async function unlockAnswers(studentId: number, part: number, name: string) {
+    try {
+      await api("POST", `/teacher/sessions/${session.id}/students/${studentId}/parts/${part}/answers/unlock`);
+      toast(`${name} can change their answers for Part ${part} again`);
+      refresh();
+    } catch (e) { toast((e as ApiError).message, "err"); }
+  }
   async function setTimerUnlock(studentId: number, part: number, name: string, unlocked: boolean) {
     try {
       await api("PUT", `/teacher/sessions/${session.id}/students/${studentId}/parts/${part}/timer-unlock`, { unlocked });
@@ -327,6 +334,12 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
                                   )}
                                   {!!m.scores?.[p.part - 1]?.answered && (
                                     <button className="text-blue-800 underline" onClick={() => setAnswersView({ studentId: m.id, part: p.part, name: m.name })}>Answers</button>
+                                  )}
+                                  {m.answerSubmissions?.[p.part - 1]?.status === "submitted" && (
+                                    <>
+                                      <span className="badge bg-emerald-100 text-emerald-800">Answers ✓</span>
+                                      {!archived && <button className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-medium text-slate-700 hover:bg-slate-50" onClick={() => unlockAnswers(m.id, p.part, m.name)}>Unlock answers</button>}
+                                    </>
                                   )}
                                   {studentStarted && (() => {
                                     const st2 = m.timers?.[p.part - 1];

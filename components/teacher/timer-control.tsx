@@ -14,6 +14,7 @@ export function TimerControl({ sessionId, part, timer, offset, disabled, onChang
   const now = useServerNow(offset);
   const [minutes, setMinutes] = useState(15);
   const [enforce, setEnforce] = useState(false);
+  const [allowSubmitAfter, setAllowSubmitAfter] = useState(false);
   // "class": the teacher starts one countdown now. "student": the teacher sets the limit and each student starts their own.
   const [mode, setMode] = useState<"class" | "student">("class");
   const [busy, setBusy] = useState(false);
@@ -42,7 +43,7 @@ export function TimerControl({ sessionId, part, timer, offset, disabled, onChang
         </div>
         <p className="mt-2 text-xs text-violet-900">
           Each student has {mins} minutes from when they press <b>Start my timer</b>.{" "}
-          {timer.enforce ? "Writing opens when they start, and editing and submitting lock when their time is up." : "Countdown only. Students can keep working after zero."}
+          {timer.enforce ? (timer.allowSubmitAfter ? "Writing opens when they start. Editing locks at zero, but submitting stays open." : "Writing opens when they start. Editing and submitting lock at zero (test conditions).") : "Countdown only. Students can keep working after zero."}
         </p>
         <p className="mt-1 text-xs font-semibold text-violet-900">{timer.startedCount ?? 0} started · {timer.expiredCount ?? 0} out of time</p>
         <p className="mt-1 text-xs text-violet-900">Need to reopen one student? In <b>Group progress</b>, open that student’s <b>Individual</b> list and press <b>Allow to submit</b>.</p>
@@ -51,6 +52,9 @@ export function TimerControl({ sessionId, part, timer, offset, disabled, onChang
           <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("POST", `${base}/extend`, { minutes: 10 }, "Added 10 minutes for every student")}>+10 min</button>
           <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("PUT", `${base}/enforce`, { enforce: !timer.enforce }, timer.enforce ? "Students can keep working after zero" : "Work will lock when each student's time is up")}>
             {timer.enforce ? "Don’t lock at zero" : "Lock at zero"}
+          </button>
+          <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("PUT", `${base}/enforce`, { enforce: timer.enforce, allowSubmitAfter: !timer.allowSubmitAfter }, timer.allowSubmitAfter ? "Submitting closes at zero" : "Students can submit after zero")}>
+            {timer.allowSubmitAfter ? "Don’t allow submit after zero" : "Allow submit after zero"}
           </button>
           <button className="btn-ghost btn-sm text-rose-700" disabled={busy || disabled} onClick={() => { if (confirm("Remove this timer? Students' start times are cleared.")) call("DELETE", base, undefined, "Timer removed"); }}>Stop timer</button>
         </div>
@@ -68,12 +72,15 @@ export function TimerControl({ sessionId, part, timer, offset, disabled, onChang
           <span className={`font-mono text-2xl font-extrabold tabular-nums ${c.text}`}>{v.expired ? "00:00" : v.text}</span>
         </div>
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/70"><div className={`h-full ${c.bar}`} style={{ width: `${Math.round((1 - v.used) * 100)}%` }} /></div>
-        <p className={`mt-2 text-xs ${c.text}`}>{timer.enforce ? "Editing and submitting close at zero." : "Countdown only. Students can keep working after zero."}{v.expired ? " Time is up." : ""}</p>
+        <p className={`mt-2 text-xs ${c.text}`}>{timer.enforce ? (timer.allowSubmitAfter ? "Editing closes at zero; submitting stays open." : "Editing and submitting close at zero (test conditions).") : "Countdown only. Students can keep working after zero."}{v.expired ? " Time is up." : ""}</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("POST", `${base}/extend`, { minutes: 5 }, "Added 5 minutes")}>+5 min</button>
           <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("POST", `${base}/extend`, { minutes: 10 }, "Added 10 minutes")}>+10 min</button>
           <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("PUT", `${base}/enforce`, { enforce: !timer.enforce }, timer.enforce ? "Students can keep working after zero" : "Part will close at zero")}>
             {timer.enforce ? "Don’t close at zero" : "Close at zero"}
+          </button>
+          <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("PUT", `${base}/enforce`, { enforce: timer.enforce, allowSubmitAfter: !timer.allowSubmitAfter }, timer.allowSubmitAfter ? "Submitting closes at zero" : "Students can submit after zero")}>
+            {timer.allowSubmitAfter ? "Don’t allow submit after zero" : "Allow submit after zero"}
           </button>
           <button className="btn-ghost btn-sm text-rose-700" disabled={busy || disabled} onClick={() => call("DELETE", base, undefined, "Timer removed")}>Stop timer</button>
         </div>
@@ -102,9 +109,15 @@ export function TimerControl({ sessionId, part, timer, offset, disabled, onChang
       </div>
       <label className="mt-2 flex items-start gap-2 text-xs text-slate-700">
         <input type="checkbox" className="mt-0.5 accent-blue-700" checked={enforce} onChange={(e) => setEnforce(e.target.checked)} />
-        <span>{mode === "student" ? "Lock editing and submitting when each student’s time is up. Students can’t write until they press Start." : "Close editing and submitting when time is up. Leave this off for a countdown students can see but that does not stop them."}</span>
+        <span>{mode === "student" ? "Lock editing when each student’s time is up. Students can’t write until they press Start." : "Close editing when time is up. Leave this off for a countdown students can see but that does not stop them."}</span>
       </label>
-      <button className="btn-accent btn-sm mt-2" disabled={busy || disabled} onClick={() => call("PUT", base, { minutes, enforce, mode }, mode === "class" ? `Timer started: ${minutes} minutes` : `Time limit set: ${minutes} minutes per student`)}>
+      {enforce && (
+        <label className="mt-2 flex items-start gap-2 text-xs text-slate-700">
+          <input type="checkbox" className="mt-0.5 accent-blue-700" checked={allowSubmitAfter} onChange={(e) => setAllowSubmitAfter(e.target.checked)} />
+          <span>Allow students to submit after time is up. Leave this off for a test, so submitting closes at zero.</span>
+        </label>
+      )}
+      <button className="btn-accent btn-sm mt-2" disabled={busy || disabled} onClick={() => call("PUT", base, { minutes, enforce, mode, allowSubmitAfter }, mode === "class" ? `Timer started: ${minutes} minutes` : `Time limit set: ${minutes} minutes per student`)}>
         {mode === "class" ? `Start ${minutes}-minute timer` : `Set ${minutes}-minute limit for students`}
       </button>
     </div>

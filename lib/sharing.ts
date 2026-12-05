@@ -33,7 +33,9 @@ export function stageCritiquePrompts(session: Row) {
 
 export function classBoardFor(session: Row, viewerStudentId?: number) {
   const promptLists = stageCritiquePrompts(session);
+  const closed = session.class_wall_open != null && !num(session.class_wall_open);
   return {
+    closed,
     anonymised: !!num(session.anonymise_sharing),
     shares: publishedShares(session, viewerStudentId, promptLists),
     ai: publishedAi(num(session.id)),

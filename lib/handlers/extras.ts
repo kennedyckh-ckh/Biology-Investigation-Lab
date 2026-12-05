@@ -95,13 +95,14 @@ route("PUT", "/teacher/sessions/:id/parts/:n/timer", (ctx) => {
   const { sid, part } = timerPart(ctx);
   const minutes = minutesOf(ctx.body?.minutes);
   const enforce = ctx.body?.enforce === true ? 1 : 0;
+  const allowSubmitAfter = ctx.body?.allowSubmitAfter === true ? 1 : 0;
   // "class": the countdown starts now for everyone. "student": each student starts their own countdown of this length.
   const mode = ctx.body?.mode === "student" ? "student" : "class";
   const t = now();
   const durationMs = minutes * 60_000;
   run(
-    "INSERT INTO part_timers(session_id,part,started_at,ends_at,enforce,mode,duration_ms) VALUES(?,?,?,?,?,?,?) ON CONFLICT(session_id,part) DO UPDATE SET started_at=excluded.started_at, ends_at=excluded.ends_at, enforce=excluded.enforce, mode=excluded.mode, duration_ms=excluded.duration_ms",
-    sid, part, t, mode === "class" ? t + durationMs : t, enforce, mode, durationMs
+    "INSERT INTO part_timers(session_id,part,started_at,ends_at,enforce,mode,duration_ms,allow_submit_after) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(session_id,part) DO UPDATE SET started_at=excluded.started_at, ends_at=excluded.ends_at, enforce=excluded.enforce, mode=excluded.mode, duration_ms=excluded.duration_ms, allow_submit_after=excluded.allow_submit_after",
+    sid, part, t, mode === "class" ? t + durationMs : t, enforce, mode, durationMs, allowSubmitAfter
   );
   // A new timer always starts fresh: earlier student start times for this part no longer apply.
   run("DELETE FROM student_timers WHERE session_id=? AND part=?", sid, part);
@@ -153,6 +154,10 @@ route("PUT", "/teacher/sessions/:id/parts/:n/timer/enforce", (ctx) => {
   if (typeof ctx.body?.enforce !== "boolean") throw bad("Choose whether to close the part when time is up.");
   if (!timerFor(sid, part)) throw new HttpError(409, "no_timer", "There is no timer on this part.");
   run("UPDATE part_timers SET enforce=? WHERE session_id=? AND part=?", ctx.body.enforce ? 1 : 0, sid, part);
+  if ("allowSubmitAfter" in (ctx.body ?? {})) {
+    if (typeof ctx.body.allowSubmitAfter !== "boolean") throw bad("Choose whether students can submit after time is up.");
+    run("UPDATE part_timers SET allow_submit_after=? WHERE session_id=? AND part=?", ctx.body.allowSubmitAfter ? 1 : 0, sid, part);
+  }
   return { timer: timerFor(sid, part), serverTime: now() };
 });
 

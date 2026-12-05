@@ -108,6 +108,7 @@ const TYPE_BY_LABEL: Record<string, QuestionType> = {
   "Discussion (no answer box)": "text",
   "Short answer": "short",
   "Extended response": "long",
+  "Photo only": "photo",
   "Multiple choice (one)": "mc",
   "Checkboxes (one or more)": "checkbox",
   "True / False": "tf",

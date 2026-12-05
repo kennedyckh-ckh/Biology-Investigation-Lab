@@ -43,6 +43,7 @@ export interface PartInfo {
   hintChat?: boolean;
   submission?: Submission;
   individualSubmission?: Submission;
+  answerSubmission?: Submission;
   entryCount?: number;
   /** A student-started timer has not been started yet: show the timer, not the instructions or questions. */
   awaitingStart?: boolean;
@@ -56,6 +57,8 @@ export interface StudentTimer {
   startedAt: number;
   endsAt: number;
   enforce: boolean;
+  /** Teacher allows submitting after an enforced timer reaches zero. */
+  allowSubmitAfter?: boolean;
   expired?: boolean;
   notStarted?: boolean;
   startedCount?: number;

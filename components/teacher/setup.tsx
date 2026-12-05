@@ -880,7 +880,7 @@ function QuestionList({ questions, onChange, disabled, taskNumber, sessionId, pa
             )}
 
             {q.type === "text" && <p className="mt-1.5 pl-5 text-xs text-slate-600">A discussion prompt. Students see it but do not type an answer here.</p>}
-            {isAnswerable(q.type) && (
+            {isAnswerable(q.type) && q.type !== "photo" && (
               <label className="mt-2 ml-5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-950">
                 <input type="checkbox" className="mt-0.5 accent-amber-700" checked={!!q.allowPhoto} disabled={disabled} onChange={(e) => update(i, { allowPhoto: e.target.checked || undefined })} />
                 <span>Allow students to attach a photo to this answer. Off by default; the photo button appears only on questions you tick.</span>
@@ -888,6 +888,7 @@ function QuestionList({ questions, onChange, disabled, taskNumber, sessionId, pa
             )}
             {q.type === "short" && <p className="mt-1.5 pl-5 text-xs text-slate-600">Students write a short answer. It is saved for the teacher but not auto-marked.</p>}
             {q.type === "long" && <p className="mt-1.5 pl-5 text-xs text-slate-600">Students write an extended response (up to 5,000 characters). It is saved for the teacher but not auto-marked.</p>}
+            {q.type === "photo" && <p className="mt-1.5 pl-5 text-xs text-slate-600">Students attach one photo and nothing else. It is saved for the teacher but not auto-marked.</p>}
 
             {isAnswerable(q.type) && q.key && sessionId !== undefined && part !== undefined && (
               <div className="pl-5">

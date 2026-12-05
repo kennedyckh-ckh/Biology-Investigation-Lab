@@ -121,7 +121,7 @@ export function deleteDesignSession(sessionId: number) {
 
 export function questionsFor(sessionId: number, part: number): (GuidingQuestion & { id: number; key: string })[] {
   return all("SELECT id,text,qtype,options_json,correct_json,qid,allow_photo FROM session_questions WHERE session_id=? AND part=? ORDER BY position,id", sessionId, part).map((q) => {
-    const type = q.qtype === "mc" || q.qtype === "checkbox" || q.qtype === "tf" || q.qtype === "short" || q.qtype === "long" ? q.qtype : "text";
+    const type = q.qtype === "mc" || q.qtype === "checkbox" || q.qtype === "tf" || q.qtype === "short" || q.qtype === "long" || q.qtype === "photo" ? q.qtype : "text";
     let options: string[] = [];
     let correct: number[] = [];
     try { options = JSON.parse(String(q.options_json ?? "[]")) as string[]; } catch { options = []; }

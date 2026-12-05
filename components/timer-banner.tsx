@@ -31,10 +31,10 @@ export function TimerBanner({ timer, now }: { timer: TimerState; now: number }) 
       <p className={`mt-2 text-xs ${c.text}`}>
         {v.expired
           ? timer.enforce
-            ? "Editing and submitting are closed. Your saved work is kept. Ask your teacher if you need more time."
+            ? (timer.allowSubmitAfter ? "Editing is closed, but you can still submit your saved work." : "Editing and submitting are closed for this timed part. Ask your teacher if you need to hand it in.")
             : "The suggested time has passed. Please finish and submit your work."
           : timer.enforce
-            ? "Editing and submitting close when the timer reaches zero. Your work saves as you go."
+            ? (timer.allowSubmitAfter ? "Editing closes at zero; submitting stays open." : "Editing and submitting close at zero for this timed part.")
             : "Aim to submit before the timer reaches zero."}
       </p>
     </div>

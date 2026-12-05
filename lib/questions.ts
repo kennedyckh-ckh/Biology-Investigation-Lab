@@ -36,6 +36,7 @@ export function findQuestion(sessionId: number, part: number, key: string): Ques
 export function answerQuestion(q: GuidingQuestion, raw: unknown): { value: number | number[] | string; correct: boolean | null } {
   const type = q.type;
   if (type === "text") throw bad("This question does not take an answer.", "question_not_answerable");
+  if (type === "photo") return { value: "", correct: null };
   if (type === "short" || type === "long") {
     if (typeof raw !== "string") throw bad("Write your answer as text.");
     const max = type === "long" ? LIMITS.longAnswerMax : LIMITS.shortAnswerMax;
@@ -92,4 +93,25 @@ export function scoreFor(studentId: number, sessionId: number, part: number): { 
 /** Scores for every part, used by the teacher monitor. */
 export function scoresFor(studentId: number, sessionId: number): { part: number; answered: number; graded: number; correct: number }[] {
   return [1, 2, 3].map((part) => ({ part, ...scoreFor(studentId, sessionId, part) }));
+}
+
+
+export type AnswerSubmissionStatus = "draft" | "submitted";
+
+export interface AnswerSubmissionInfo { status: AnswerSubmissionStatus; revision: number; submittedAt: number | null }
+
+export function answerSubmissionInfo(studentId: number, part: number): AnswerSubmissionInfo {
+  const row = all(
+    "SELECT revision,submitted_at,unlocked_at FROM question_submissions WHERE student_id=? AND part=? ORDER BY revision DESC LIMIT 1",
+    studentId, part
+  )[0];
+  if (!row) return { status: "draft", revision: 0, submittedAt: null };
+  return { status: row.unlocked_at ? "draft" : "submitted", revision: num(row.revision), submittedAt: num(row.submitted_at) };
+}
+
+/** Stored answer values for one part, ready to snapshot on submission. */
+export function answerSnapshot(studentId: number, part: number) {
+  return Object.entries(answersFor(studentId, part)).map(([key, a]) => ({
+    key, value: a.value, correct: a.correct, hasPhoto: a.hasPhoto,
+  }));
 }

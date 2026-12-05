@@ -19,6 +19,7 @@ interface EntriesResp {
   submission: Submission;
   individualSubmission: Submission;
   answers?: Record<string, { value: unknown; correct: boolean | null; hasPhoto?: boolean; updatedAt: number }>;
+  answerSubmission?: Submission;
 }
 
 export interface QaRuntime {
@@ -50,16 +51,16 @@ function AnswerFeedback({ answer }: { answer?: { correct: boolean | null } }) {
   return <span className="badge bg-slate-100 text-slate-600" role="status">Saved</span>;
 }
 
-function QuestionPhoto({ qkey, qa, answer, value, allow }: {
+function QuestionPhoto({ qkey, qa, answer, value, allow, requireValue = true }: {
   qkey: string; qa: QaRuntime; answer?: { hasPhoto?: boolean; updatedAt?: number };
-  value: unknown; allow?: boolean;
+  value: unknown; allow?: boolean; requireValue?: boolean;
 }) {
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const readOnly = qa.readOnly;
   const hasPhoto = !!answer?.hasPhoto || !!preview;
-  const hasValue = !(value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0));
+  const hasValue = !requireValue || !(value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0));
   if (!allow && !hasPhoto) return null;
 
   async function pick(file: File | undefined) {
@@ -119,6 +120,13 @@ function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: 
   const readOnly = qa.readOnly;
   const save = (value: unknown) => qa.onAnswer(key, value);
   const hint = qa.hintKeys.includes(key) && <HintChat compact path={`/student/parts/${qa.part}/questions/${encodeURIComponent(key)}/hint`} title={`Ask ${qa.botName} about this question`} />;
+  if (q.type === "photo") {
+    return <div className="mt-2 space-y-1.5">
+      <QuestionPhoto qkey={key} qa={qa} answer={answer} value="" allow requireValue={false} />
+      {answer?.hasPhoto ? <span className="badge bg-emerald-100 text-emerald-800">Photo attached</span> : <p className="text-xs text-slate-600">Attach one photo to answer this question.</p>}
+      {hint}
+    </div>;
+  }
 
   if (q.type === "short" || q.type === "long") {
     return <div className="mt-2 space-y-1.5">
@@ -310,6 +318,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   const notStarted = !!timer?.notStarted;
   // A reopened student-started timer lets this student finish and submit even though their clock has run out.
   const timeUp = !!timer && timer.enforce && !timer.unlocked && (notStarted || clock >= timer.endsAt);
+  const submitLocked = timeUp && !timer?.allowSubmitAfter;
   const [startBusy, setStartBusy] = useState(false);
   const [confirmStart, setConfirmStart] = useState(false);
   async function startTimer() {
@@ -333,6 +342,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   const [showIndividual, setShowIndividual] = useState(false);
   const [individualBusy, setIndividualBusy] = useState(false);
   const [individualError, setIndividualError] = useState("");
+  const [answerBusy, setAnswerBusy] = useState(false);
   const restored = useRef(false);
 
   const sub = data?.submission ?? info.submission ?? { status: "draft", revision: 0, submittedAt: null };
@@ -410,6 +420,8 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
 
   // Guiding-question answers save on every change and come back marked when the teacher set an answer key.
   const answers = data?.answers ?? {};
+  const answerSubmission = data?.answerSubmission ?? info.answerSubmission ?? { status: "draft", revision: 0, submittedAt: null };
+  const answersSubmitted = answerSubmission.status === "submitted";
   const onAnswer = useCallback(async (key: string, value: unknown, image?: string | null) => {
     try {
       const body: Record<string, unknown> = { key, value };
@@ -422,6 +434,21 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
       return false;
     }
   }, [info.part, setData, toast]);
+
+  async function submitAnswers() {
+    if (answersSubmitted) return;
+    if (!confirm("Submit your answers to the guiding questions? You will not be able to change them unless your teacher reopens them.")) return;
+    setAnswerBusy(true);
+    try {
+      await api("POST", `/student/parts/${info.part}/answers/submit`, { confirm: true });
+      toast("Your answers were submitted");
+      refresh();
+    } catch (e) {
+      toast((e as ApiError).message, "err");
+    } finally {
+      setAnswerBusy(false);
+    }
+  }
 
   // Presence heartbeat: lets teammates (and the submit check) know someone has unsaved work.
   const editingIds = Object.values(editingMap);
@@ -496,7 +523,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
       {timer && <StartTimerCard minutes={Math.round((timer.durationMs ?? 0) / 60000)} enforce={timer.enforce} busy={startBusy} onStart={() => setConfirmStart(true)} />}
       {confirmStart && timer && (
         <Modal title={`Start your ${Math.round((timer.durationMs ?? 0) / 60000)}-minute timer?`} onClose={() => { if (!startBusy) setConfirmStart(false); }}>
-          <p className="text-sm text-slate-700">The countdown can’t be paused once it starts, even if you leave this page.{timer.enforce ? " When it reaches zero, editing and answering close for this part." : ""}</p>
+          <p className="text-sm text-slate-700">The countdown can’t be paused once it starts, even if you leave this page.{timer.enforce ? " When it reaches zero, editing and answering close, but you can still submit." : ""}</p>
           <div className="mt-5 flex justify-end gap-2">
             <button className="btn-ghost" disabled={startBusy} onClick={() => setConfirmStart(false)}>Not yet</button>
             <button className="btn-primary" disabled={startBusy} onClick={startTimer}>{startBusy ? "Starting…" : "Start my timer"}</button>
@@ -511,15 +538,18 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   const qa: QaRuntime = {
     part: info.part,
     answers,
-    readOnly,
+    readOnly: readOnly || answersSubmitted,
     onAnswer: (key, value, image) => onAnswer(key, value, image),
     hintKeys: info.questionHintKeys ?? [],
     botName: info.hintChatName || "the hint helper",
   };
-  const allQuestions = [
+  const everyQuestion = [
     ...(info.questions ?? []),
     ...(info.instructionBlocks ?? []).flatMap((b) => b.questions ?? []),
-  ].filter((q) => (q.correct?.length ?? 0) > 0 && !!q.key);
+  ];
+  const hasAnswerable = everyQuestion.some((q) => q.type !== "text" && !!q.key);
+  const savedAnswerCount = Object.keys(answers).length;
+  const allQuestions = everyQuestion.filter((q) => (q.correct?.length ?? 0) > 0 && !!q.key);
   const marked = allQuestions.map((q) => answers[q.key!]).filter(Boolean);
   const correctCount = marked.filter((a) => a.correct === true).length;
 
@@ -532,12 +562,13 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
           <span className="text-xs text-slate-600">Answers save as you change them.</span>
         </div>
       )}
+      {hasAnswerable && <AnswerSubmitBar submitted={answersSubmitted} submittedAt={answerSubmission.submittedAt} count={savedAnswerCount} busy={answerBusy} onSubmit={submitAnswers} locked={submitLocked} />}
       {timer && (notStarted
         ? <StartTimerCard minutes={Math.round((timer.durationMs ?? 0) / 60000)} enforce={timer.enforce} busy={startBusy} onStart={() => setConfirmStart(true)} />
         : <TimerBanner timer={timer} now={clock} />)}
       {confirmStart && timer && (
         <Modal title={`Start your ${Math.round((timer.durationMs ?? 0) / 60000)}-minute timer?`} onClose={() => { if (!startBusy) setConfirmStart(false); }}>
-          <p className="text-sm text-slate-700">The countdown can’t be paused once it starts, even if you leave this page.{timer.enforce ? " When it reaches zero, editing and answering close for this part." : ""}</p>
+          <p className="text-sm text-slate-700">The countdown can’t be paused once it starts, even if you leave this page.{timer.enforce ? " When it reaches zero, editing and answering close, but you can still submit." : ""}</p>
           <div className="mt-5 flex justify-end gap-2">
             <button className="btn-ghost" disabled={startBusy} onClick={() => setConfirmStart(false)}>Not yet</button>
             <button className="btn-primary" disabled={startBusy} onClick={startTimer}>{startBusy ? "Starting…" : "Start my timer"}</button>
@@ -560,12 +591,13 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
           <span className="text-xs text-slate-600">You can change your answers any time before you submit.</span>
         </div>
       )}
+      {hasAnswerable && <AnswerSubmitBar submitted={answersSubmitted} submittedAt={answerSubmission.submittedAt} count={savedAnswerCount} busy={answerBusy} onSubmit={submitAnswers} locked={submitLocked} />}
       {timer && (notStarted
         ? <StartTimerCard minutes={Math.round((timer.durationMs ?? 0) / 60000)} enforce={timer.enforce} busy={startBusy} onStart={() => setConfirmStart(true)} />
         : <TimerBanner timer={timer} now={clock} />)}
       {confirmStart && timer && (
         <Modal title={`Start your ${Math.round((timer.durationMs ?? 0) / 60000)}-minute timer?`} onClose={() => { if (!startBusy) setConfirmStart(false); }}>
-          <p className="text-sm text-slate-700">The countdown can’t be paused once it starts, even if you leave this page.{timer.enforce ? " When it reaches zero, editing and submitting close for this part." : ""}</p>
+          <p className="text-sm text-slate-700">The countdown can’t be paused once it starts, even if you leave this page.{timer.enforce ? " When it reaches zero, editing closes, but you can still submit your saved work." : ""}</p>
           <div className="mt-5 flex justify-end gap-2">
             <button className="btn-ghost" disabled={startBusy} onClick={() => setConfirmStart(false)}>Not yet</button>
             <button className="btn-primary" disabled={startBusy} onClick={startTimer}>{startBusy ? "Starting…" : "Start my timer"}</button>
@@ -650,12 +682,12 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {ownSubmitted ? <span className="badge bg-blue-100 text-blue-900">My work submitted</span> : (
-            <button className="btn-primary" disabled={unsaved || !data?.entries.some((e) => e.mine) || individualBusy || timeUp} onClick={() => { setIndividualError(""); setShowIndividual(true); }}>
+            <button className="btn-primary" disabled={unsaved || !data?.entries.some((e) => e.mine) || individualBusy || submitLocked} onClick={() => { setIndividualError(""); setShowIndividual(true); }}>
               Submit my work…
             </button>
           )}
           {individualOnly ? null : groupSubmitted ? <span className="badge bg-emerald-100 text-emerald-800">Group submitted</span> : (
-            <button className="btn-ghost" disabled={unsaved || !data || entryCount === 0 || timeUp} onClick={() => setShowSubmit(true)}>
+            <button className="btn-ghost" disabled={unsaved || !data || entryCount === 0 || submitLocked} onClick={() => setShowSubmit(true)}>
               Submit as a group…
             </button>
           )}
@@ -693,6 +725,25 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   );
 }
 
+function AnswerSubmitBar({ submitted, submittedAt, count, busy, onSubmit, locked = false }: {
+  submitted: boolean; submittedAt: number | null; count: number; busy: boolean; onSubmit: () => void; locked?: boolean;
+}) {
+  if (submitted) return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900" role="status">
+      <span><b>Your answers are submitted</b>{submittedAt ? ` on ${fmtTime(submittedAt)}` : ""}. They are read-only until your teacher reopens them.</span>
+    </div>
+  );
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-white p-3 text-sm">
+      <div>
+        <p className="font-semibold text-blue-950">Guiding questions: {count} answer{count === 1 ? "" : "s"} saved</p>
+        <p className="text-xs text-slate-600">{locked ? "Time is up and submissions are closed for this part." : "You can submit your answers now, before the timer ends. After that they are read-only until your teacher reopens them."}</p>
+      </div>
+      <button type="button" className="btn-primary" disabled={busy || count === 0 || locked} onClick={onSubmit}>{busy ? "Submitting…" : "Submit my answers"}</button>
+    </div>
+  );
+}
+
 function StartTimerCard({ minutes, enforce, busy, onStart }: { minutes: number; enforce: boolean; busy: boolean; onStart: () => void }) {
   return (
     <div className="rounded-xl border border-blue-200 bg-blue-50 p-4" role="region" aria-label="Your timer">
@@ -701,7 +752,7 @@ function StartTimerCard({ minutes, enforce, busy, onStart }: { minutes: number; 
           <p className="flex items-center gap-2 text-sm font-semibold text-blue-950"><span aria-hidden="true">⏱</span> You have {minutes} minute{minutes === 1 ? "" : "s"} for this part</p>
           <p className="mt-1 text-xs text-blue-900">
             {enforce
-              ? "Press Start when you’re ready to begin. The instructions and guiding questions appear after you start. Editing and submitting close when your time is up."
+              ? "Press Start when you’re ready to begin. The instructions and guiding questions appear after you start. Editing closes when your time is up, but you can still submit."
               : "Press Start when you’re ready. The instructions and questions appear after you start; the countdown is a guide and does not stop you from working."}
           </p>
         </div>

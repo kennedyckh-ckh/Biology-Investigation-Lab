@@ -11,7 +11,7 @@ import { revokeStudentTokens } from "../auth";
 import { timerFor } from "../timers";
 import { plainText } from "../text";
 import { projectorData } from "../projector";
-import { scoresFor } from "../questions";
+import { answerSubmissionInfo, scoresFor } from "../questions";
 
 /* ---------- Sessions list / create ---------- */
 route("GET", "/teacher/sessions", (ctx) => {
@@ -105,6 +105,7 @@ function sessionDetail(s: Row) {
     joinCode: s.join_code,
     status: s.status,
     anonymiseSharing: !!num(s.anonymise_sharing),
+    classWallOpen: s.class_wall_open == null ? true : !!num(s.class_wall_open),
     critiquePrompts: critiquePromptsOf(s),
     entryTags: entryTagsFor(sid),
     designTagHints: designHintsFor(sid),
@@ -230,6 +231,10 @@ function updateSessionSettings(ctx: Ctx) {
     } else {
       if ("title" in b) run("UPDATE sessions SET title=? WHERE id=?", str(b.title, 150, "Session title"), sid);
       if ("anonymiseSharing" in b) run("UPDATE sessions SET anonymise_sharing=? WHERE id=?", b.anonymiseSharing ? 1 : 0, sid);
+      if ("classWallOpen" in b) {
+        if (typeof b.classWallOpen !== "boolean") throw bad("Choose whether the class wall is open.");
+        run("UPDATE sessions SET class_wall_open=? WHERE id=?", b.classWallOpen ? 1 : 0, sid);
+      }
       if ("aiCriteria" in b) run("UPDATE sessions SET ai_criteria=? WHERE id=?", str(b.aiCriteria, 2000, "AI criteria", { optional: true }), sid);
       if (promptsJson !== undefined) run("UPDATE sessions SET critique_prompts_json=? WHERE id=?", promptsJson, sid);
       if (tags !== undefined) run("INSERT INTO session_entry_tags(session_id,tags_json) VALUES(?,?) ON CONFLICT(session_id) DO UPDATE SET tags_json=excluded.tags_json", sid, JSON.stringify(tags));
@@ -250,7 +255,7 @@ function questionList(raw: unknown, max: number, label: string): GuidingQuestion
     if (typeof value !== "string" && (!value || typeof value !== "object" || Array.isArray(value))) throw bad(`${label} must be text or question objects.`);
     if (value && typeof value === "object") {
       const v = value as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown; allowPhoto?: unknown };
-      const type = v.type === "mc" || v.type === "checkbox" || v.type === "tf" || v.type === "short" || v.type === "long" ? v.type : "text";
+      const type = v.type === "mc" || v.type === "checkbox" || v.type === "tf" || v.type === "short" || v.type === "long" || v.type === "photo" ? v.type : "text";
       let options: string[] | undefined;
       if (type === "mc" || type === "checkbox") {
         if (!Array.isArray(v.options)) throw bad("A multiple-choice or checkbox question needs at least two options.");
@@ -675,6 +680,7 @@ route("GET", "/teacher/sessions/:id/status", (ctx) => {
       individualSubmissions: [1, 2, 3].map((part) => ({ part, ...individualSubmissionInfo(num(m.id), part) })),
       timers: [1, 2, 3].map((part) => ({ part, ...timerFor(sid, part, num(m.id)) })),
       scores: scoresFor(num(m.id), sid),
+      answerSubmissions: [1, 2, 3].map((part) => ({ part, ...answerSubmissionInfo(num(m.id), part) })),
     }));
     const parts = [1, 2, 3].map((part) => ({
       part,

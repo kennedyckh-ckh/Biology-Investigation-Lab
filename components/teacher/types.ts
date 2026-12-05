@@ -28,6 +28,7 @@ export interface SessionDetail {
   joinCode: string;
   status: "active" | "archived";
   anonymiseSharing: boolean;
+  classWallOpen: boolean;
   critiquePrompts: { key: string; label: string; enabled: boolean }[];
   entryTags: string[];
   designTagHints: DesignTagHint[];
@@ -71,6 +72,7 @@ export interface StatusResp {
       individualSubmissions: { part: number; revision: number; status: "draft" | "submitted" | "revising" }[];
       timers?: { part: number; mode?: "class" | "student"; startedAt: number; endsAt: number; enforce: boolean; expired: boolean; notStarted?: boolean; unlocked?: boolean }[];
       scores?: { part: number; answered: number; graded: number; correct: number }[];
+      answerSubmissions?: { part: number; status: "draft" | "submitted"; revision: number; submittedAt: number | null }[];
     }[];
     parts: { part: number; submission: { status: "draft" | "submitted" | "revising"; revision: number; submittedAt: number | null }; entryCount: number; editing: number }[];
   }[];

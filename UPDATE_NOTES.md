@@ -22,7 +22,8 @@ These changes are in the files in this folder. Nothing has been pushed to GitHub
 - Each part has a **Part name** field in Setup. Blank means the built-in name. The custom name is used in the student workspace, teacher monitor, projector, exports, student preview and copies/templates.
 
 ## 5. Guiding questions: more formats, answers and immediate marking
-- Formats: **Discussion** (no answer), **Short answer**, **Extended response** (up to 5,000 characters), **Multiple choice (one)**, **Checkboxes (one or more)** and **True / False**.
+- Formats: **Discussion** (no answer), **Short answer**, **Extended response** (up to 5,000 characters), **Photo only**, **Multiple choice (one)**, **Checkboxes (one or more)** and **True / False**.
+- **Photo only** questions collect a single photo and nothing else. No answer key or extra “allow photo” tick is needed for this type.
 - Each section can set an **answer key**: one correct choice for MC/TF, any combination for checkboxes. Leaving it blank means answers are saved but not marked.
 - Students answer inline in the part or task. MC/TF/checkbox answers save on click and are marked immediately (✓ Correct / Not yet); short answers save for the teacher. A part-level banner shows *Auto-marked answers: x of y correct*.
 - Keys are stable (`session_questions.qid` and `qid` on task questions), so answers survive edits, reordering, session copies and template import. Stored older questions are read as discussions.
@@ -60,13 +61,24 @@ These changes are in the files in this folder. Nothing has been pushed to GitHub
 - Teachers see it under **Live monitor → Group progress → Individual → Answers**, alongside the answer and auto-marked result.
 - The option only enables after the question has an answer; photos are not auto-marked.
 
-## 11. Set up from a Word file
+## 11. Submitting answers and work around the timer
+- Guiding-question answers now have a **Submit my answers** button. Students can submit **before the timer ends** (or after), and the submission is recorded with a time.
+- Submitted answers become read-only; teachers can reopen them under **Live monitor → Individual → Unlock answers**.
+- Entries and answers can always be submitted **before** an enforced timer reaches zero. What happens at zero is now a teacher choice per part: by default **submitting closes too** (test conditions), and **Allow submit after zero** keeps submitting open while editing stays locked.
+- A student-started timer must still be started before submitting; that gate is unchanged.
+- The timer banner, start card and teacher timer panel say this explicitly.
+
+## 12. Class wall on/off
+- The teacher’s **Sharing** tab has a **Close class wall / Open class wall** button.
+- When closed, students see a “Class wall is closed” message instead of shared responses, critiques and class discussion. Teacher sharing and the projector keep working.
+
+## 13. Set up from a Word file
 - **Setup → Set up from a Word file** (teachers and Teacher Educators in a template) accepts the `.docx` from **Export → Instructions & questions (Word)** and rebuilds Parts 1–3: part names, overview text, links, task blocks, task text, guiding questions, formats, choices, answer keys and the “photo allowed” setting.
 - It replaces instructions/tasks/questions only. Student work, groups, stage settings, hint bots and shared part files are kept. Diagrams/PDFs cannot travel in a Word file and must be re-attached.
 - New parser: `lib/docx-import.ts` (ZIP + WordprocessingML, no extra package). Endpoint: `POST /api/teacher/sessions/:id/import-instructions`.
 - A confirmation explains the overwrite before importing, and the result reports how many tasks and questions were created.
 
-## 12. New defaults for a new session
+## 14. New defaults for a new session
 - Default groups are **Group 1** and **Group 2** (not Group A / B).
 - **Part 1 entry tags:** Overall design, Independent variable(s), Dependent variable(s), Control variables(s), Control, Measurement(s), Accuracy, Reliability.
 - **Part 1 design hints:** the eight definitions supplied (including “Paste a photo of your design” for Overall design).
@@ -76,21 +88,21 @@ These changes are in the files in this folder. Nothing has been pushed to GitHub
 - **Part 3 critique prompts:** Ask a clarifying question; Improve the accuracy of the data; Improve the reliability of the data. (The last list in the request was labelled Part 1 but followed the Part 3 tags; it is applied to Part 3. Part 2 keeps the original prompts.)
 - Setup has **Restore Part N default tags**, **Load Part N default hints** and **Restore Part N default prompts** for existing sessions.
 
-## 13. Cover page redesign and clipping fix
+## 15. Cover page redesign and clipping fix
 - Same information and the same sign-in / join forms, restyled in `app/page.tsx` and `app/globals.css`: deeper navy → indigo → teal gradient, soft animated aurora, fine grid, glass feature cards, gradient headline, premium access card and continue cards. Motion respects `prefers-reduced-motion`.
 - The headline now uses a fluid size (`clamp`) and looser line height, and the gradient word has padding, so “Scientific Investigations” is not clipped on narrow screens or at the gradient edge.
 - Only the **Faculty of Education, The University of Hong Kong** logo appears on the cover, in the **bottom-right corner of the white footer** (40px tall, 48px on wider screens), with no chip. The Innovations in Biology logo was removed from the cover footer; the masthead's top-left stays blank and only the “Biology inquiry workspace” label remains at the top-right. Asset: `public/hku-faculty-of-education.png`.
 - The masthead tagline is now **Biology inquiry workspace** (replacing “Collaborative science inquiry platform”), shown with the stage icon; the duplicate badge was removed from the hero.
 
-## 14. One AI-use wall, after the Class board
+## 16. One AI-use wall, after the Class board
 - “Using AI responsibly” and the AI-use declaration now share one **AI use** tab, placed after **Class board**. It appears when the teacher has shown either section; both stay on the same page.
 
-## 15. Teacher download: instructions and guiding questions (Word)
+## 17. Teacher download: instructions and guiding questions (Word)
 - **Export → Instructions & questions (Word)** produces a `.docx` with every part (custom names), overview text, links, shared file names, every task, and every guiding question — with formats, choices and correct answers marked “✓ answer”.
 - Route: `GET /api/teacher/sessions/:id/export-instructions.docx`.
 
 ## Database
-Additive migrations only (existing `data/app.db` keeps working): `session_parts.title`, `session_parts.entry_mode`, `session_parts.entries_enabled`, `session_parts.stage_settings_enabled`, `session_questions.qtype/options_json/qid/correct_json`, `student_timers.unlocked_at`, `part_chat.bot_name`, and the new `part_chat`, `question_chat` and `question_responses` tables.
+Additive migrations only (existing `data/app.db` keeps working): `session_parts.title`, `session_parts.entry_mode`, `session_parts.entries_enabled`, `session_parts.stage_settings_enabled`, `session_questions.qtype/options_json/qid/correct_json/allow_photo`, `sessions.class_wall_open`, `student_timers.unlocked_at`, `part_chat.bot_name`, and the new `part_chat`, `question_chat`, `question_responses` and `question_submissions` tables.
 
 ## Run and test
 ```bash
@@ -99,7 +111,7 @@ npm run build
 npm start            # http://localhost:3000
 ```
 Existing suites still pass (312 + 96 + 119 + 42 checks). The new behaviour is covered by
-`scripts/test-requested-changes.mjs` (83 checks; run against a fresh database and a running server):
+`scripts/test-requested-changes.mjs` (96 checks; run against a fresh database and a running server):
 ```bash
 BASE=http://localhost:3100 DATA_DIR=./data-test npm start -- -p 3100   # in one terminal
 BASE=http://localhost:3100 node scripts/test-requested-changes.mjs

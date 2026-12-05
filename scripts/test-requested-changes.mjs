@@ -49,6 +49,7 @@ const save = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{
     {text:"Which are measured in grams?",type:"checkbox",options:["Mass of water","Time","Volume"],correct:[0]},
     {text:"Say why you repeat the trial.",type:"short",allowPhoto:true},
     {text:"Explain your design in detail.",type:"long"},
+    {text:"Attach a photo of your setup.",type:"photo"},
   ],
   instructionBlocks:[{title:"Plan",text:"Write your plan.",webLink:"",questions:[{text:"What will you change?",type:"mc",options:["Towel","Water"]}]}]
 });
@@ -62,6 +63,7 @@ const savedQs = d2.questions;
 ok("checkbox question keeps choices and key", savedQs[2].type==="checkbox" && savedQs[2].correct?.[0]===0);
 ok("short answer question kept", savedQs[3].type==="short");
 ok("extended response question kept", savedQs[4].type==="long");
+ok("photo-only question kept", savedQs[5].type==="photo");
 ok("photo is opt-in per question", savedQs[3].allowPhoto===true && !savedQs[0].allowPhoto);
 const bad = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{title:"x",instructions:"",webLink:"",questions:[{text:"Bad",type:"mc",options:["one"]}],instructionBlocks:[]});
 ok("MC needs two choices", bad.status===400);
@@ -77,6 +79,7 @@ ok("student sees custom title", state.parts[0].title==="Team Design Lab");
 ok("student sees individual mode", state.parts[0].entryMode==="individual");
 ok("student sees question formats", state.parts[0].questions[0].type==="mc");
 ok("Part 1 starter hints are visible", state.parts[0].designTagHints?.length === 8);
+ok("photo-only question reaches the student", state.parts[0].questions[5].type==="photo");
 await api(s,"POST","/student/entries",{part:1,tag:"Overall design",body:"Ann's private aim"});
 await api(s2,"POST","/student/entries",{part:1,tag:"Overall design",body:"Ben's private aim"});
 const annEntries = (await api(s,"GET","/student/entries?part=1")).json;
@@ -101,6 +104,10 @@ const photo = await api(s,"GET",`/student/parts/1/answers/${encodeURIComponent(q
 ok("the question photo can be loaded", photo.status===200 && photo.headers.get("content-type")==="image/png");
 const teacherAnswers = (await api(t,"GET",`/teacher/sessions/${sid}/students/${(await api(s,"GET","/student/state")).json.student.id}/parts/1/answers`)).json;
 ok("teacher can review answers and photos", teacherAnswers.items.some((i) => i.key===qkeys[3] && i.hasPhoto && i.imageUrl));
+const photoOnly = await api(s,"POST","/student/parts/1/answers",{key:qkeys[5],value:"",image:PNG});
+ok("photo-only question accepts a photo", photoOnly.status===200 && photoOnly.json.hasPhoto===true);
+const photoRequired = await api(s,"POST","/student/parts/1/answers",{key:qkeys[5],value:""});
+ok("photo-only question requires a photo", photoRequired.status===400 && photoRequired.json.error==="photo_required");
 const deniedPhoto = await api(s,"POST","/student/parts/1/answers",{key:qkeys[0],value:0,image:PNG});
 ok("a question without photo permission refuses a photo", deniedPhoto.status===400 && deniedPhoto.json.error==="photo_not_allowed");
 const removePhoto = await api(s,"POST","/student/parts/1/answers",{key:qkeys[3],value:"Because one trial can be an outlier.",image:null});
@@ -113,6 +120,24 @@ ok("answers are returned to the student", storedAnswers[qkeys[0]].correct===true
 const statusWithScores = (await api(t,"GET",`/teacher/sessions/${sid}/status`)).json;
 const annScore = statusWithScores.groups.flatMap(g=>g.members).find(m=>m.name==="Ann").scores.find(x=>x.part===1);
 ok("teacher sees the auto-marked score", annScore.graded===3 && annScore.correct===2 && annScore.answered>=3);
+
+// Answer submission works while the timer is still running (no timer has even been set yet).
+const answerSubmit = await api(s,"POST","/student/parts/1/answers/submit",{confirm:true});
+ok("student can submit guiding-question answers early", answerSubmit.status===200 && answerSubmit.json.submission.status==="submitted");
+const blockedAfterSubmit = await api(s,"POST","/student/parts/1/answers",{key:qkeys[3],value:"Changing after submission"});
+ok("submitted answers are read-only", blockedAfterSubmit.status===403 && blockedAfterSubmit.json.error==="answers_submitted");
+const teacherUnlockAnswers = await api(t,"POST",`/teacher/sessions/${sid}/students/${(await api(s,"GET","/student/state")).json.student.id}/parts/1/answers/unlock`);
+ok("teacher can reopen submitted answers", teacherUnlockAnswers.status===200 && teacherUnlockAnswers.json.submission.status==="draft");
+ok("answers can be edited after reopening", (await api(s,"POST","/student/parts/1/answers",{key:qkeys[3],value:"Edited after reopening"})).status===200);
+
+// The class wall can be closed and reopened by the teacher.
+const openWall = (await api(s,"GET","/student/class")).json;
+ok("class wall starts open", openWall.closed===false);
+const closeWall = await api(t,"PATCH",`/teacher/sessions/${sid}`,{classWallOpen:false});
+ok("teacher can close the class wall", closeWall.status===200 && closeWall.json.classWallOpen===false);
+ok("students see the class wall is closed", (await api(s,"GET","/student/class")).json.closed===true);
+const openWallAgain = await api(t,"PATCH",`/teacher/sessions/${sid}`,{classWallOpen:true});
+ok("teacher can open the class wall again", openWallAgain.status===200 && openWallAgain.json.classWallOpen===true);
 
 const groupSubmit = await api(s,"POST","/student/submit",{part:1,confirm:true});
 ok("group submission blocked in individual mode", groupSubmit.status===400);
@@ -146,6 +171,7 @@ ok("import restores the custom part name", importedDetail.parts[0].title==="Team
 ok("import restores the task block", importedDetail.parts[0].instructionBlocks.length===1 && importedDetail.parts[0].instructionBlocks[0].title==="Plan");
 ok("import restores question formats and keys", importedDetail.parts[0].questions[0].type==="mc" && importedDetail.parts[0].questions[0].correct?.[0]===0 && importedDetail.parts[0].questions[1].type==="tf");
 ok("import restores the extended response", importedDetail.parts[0].questions[4].type==="long");
+ok("import restores the photo-only question", importedDetail.parts[0].questions[5].type==="photo");
 ok("import keeps the photo opt-in", importedDetail.parts[0].questions[3].allowPhoto===true);
 
 // Hint chatbot
@@ -177,7 +203,7 @@ ok("before starting, the student sees the timer but not the questions", beforeSt
 const start = await api(s,"POST","/student/timer/start",{part:1});
 ok("student starts their timer", start.status===200 && !start.json.timer.notStarted);
 const afterStart = (await api(s,"GET","/student/state")).json.parts[0];
-ok("after starting, the questions appear", !afterStart.awaitingStart && Array.isArray(afterStart.questions) && afterStart.questions.length===5);
+ok("after starting, the questions appear", !afterStart.awaitingStart && Array.isArray(afterStart.questions) && afterStart.questions.length===6);
 const status = (await api(t,"GET",`/teacher/sessions/${sid}/status`)).json;
 const member = status.groups.flatMap(g=>g.members).find(m=>m.name==="Ann");
 ok("teacher sees the student's timer", !!member && !!member.timers?.find((x) => x.part === 1)?.startedAt);
@@ -186,16 +212,20 @@ const dbPath = `${process.env.DATA_DIR || "./data"}/app.db`;
 const db = new DatabaseSync(dbPath);
 db.exec(`UPDATE student_timers SET started_at = started_at - 20*60*1000 WHERE session_id=${sid} AND part=1`);
 db.close();
-const submitBlocked = await api(s,"POST","/student/submit-individual",{part:1,confirm:true});
-ok("time-up blocks submission", submitBlocked.status===403 && submitBlocked.json.error==="time_up");
+const editBlocked = await api(s,"POST","/student/entries",{part:1,tag:"Accuracy",body:"Too late to edit"});
+ok("time-up blocks editing", editBlocked.status===403 && editBlocked.json.error==="time_up");
 const unlock = await api(t,"PUT",`/teacher/sessions/${sid}/students/${member.id}/parts/1/timer-unlock`,{unlocked:true});
 ok("teacher unlocks the student", unlock.status===200 && unlock.json.timer.unlocked===true);
-const submitOk = await api(s,"POST","/student/submit-individual",{part:1,confirm:true});
-ok("student can submit after unlock", submitOk.status===200 && submitOk.json.individualSubmission.status==="submitted");
-const after = (await api(s,"GET","/student/state")).json.parts[0].timer;
-ok("student sees the reopen", after.unlocked===true);
+const editAllowed = await api(s,"POST","/student/entries",{part:1,tag:"Accuracy",body:"Teacher reopened editing"});
+ok("reopened timer allows editing again", editAllowed.status===200);
 const relock = await api(t,"PUT",`/teacher/sessions/${sid}/students/${member.id}/parts/1/timer-unlock`,{unlocked:false});
 ok("teacher can lock again", relock.status===200 && relock.json.timer.unlocked===false);
+const blockedAfterZero = await api(s,"POST","/student/submit-individual",{part:1,confirm:true});
+ok("by default submissions close at zero (test conditions)", blockedAfterZero.status===403 && blockedAfterZero.json.error==="time_up");
+const allowAfter = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1/timer/enforce`,{enforce:true,allowSubmitAfter:true});
+ok("teacher can allow submitting after zero", allowAfter.status===200 && allowAfter.json.timer.allowSubmitAfter===true);
+const submitAfterTimeUp = await api(s,"POST","/student/submit-individual",{part:1,confirm:true});
+ok("student can submit after zero when the teacher allows it", submitAfterTimeUp.status===200 && submitAfterTimeUp.json.individualSubmission.status==="submitted");
 
 // Entries can be switched off so a part only collects guiding-question answers.
 const offEntries = await api(t,"PATCH",`/teacher/sessions/${sid}/parts/1/settings`,{entriesEnabled:false});

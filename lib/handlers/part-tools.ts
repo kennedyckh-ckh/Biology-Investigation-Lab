@@ -1,4 +1,4 @@
-import { route, bad, notFound, str, partNo, type Ctx } from "../router";
+import { route, bad, forbidden, notFound, str, partNo, HttpError, type Ctx } from "../router";
 import { all, get, run, tx, now, num, audit } from "../db";
 import { requireStudent, assertStudentCanRead, assertStudentCanEdit, ownSetupSession, ownSession, mustBeActive, requireTeacher } from "../authz";
 import { partTitle, LIMITS, isAnswerable, choicesOf, isGraded, QUESTION_TYPES, type GuidingQuestion } from "../constants";
@@ -7,7 +7,8 @@ import { extractPdfText } from "../pdf-text";
 import { passagesFromText, nudgeReply } from "../hintbot";
 import { chatEnabled, chatName, partConfig, setQuestions, touchDesignTemplate } from "../sessions";
 import { parseInstructionsDocx } from "../docx-import";
-import { answerQuestion, answersFor, findQuestion, questionsOf } from "../questions";
+import { answerQuestion, answerSnapshot, answerSubmissionInfo, answersFor, findQuestion, questionsOf } from "../questions";
+import { assertSubmissionAllowed } from "../timers";
 import { deleteImageFile, entriesWhere, readImage, saveImage } from "../entries";
 import { docx, type DocBlock } from "../docx";
 import { plainText } from "../text";
@@ -163,6 +164,7 @@ route("GET", "/student/parts/:n/answers", (ctx) => {
   const graded = questionsOf(sid, part).filter((q) => isAnswerable(q.question.type));
   return {
     answers,
+    submission: answerSubmissionInfo(num(sc.student.id), part),
     gradedTotal: graded.filter((q) => (q.question.correct?.length ?? 0) > 0).length,
     questions: graded.map((q) => ({ key: q.key, type: q.question.type, taskId: q.taskId })),
   };
@@ -173,13 +175,28 @@ route("POST", "/student/parts/:n/answers", (ctx) => {
   const part = partNo(ctx.params.n);
   assertStudentCanEdit(sc, part);
   const sid = num(sc.session.id);
+  if (answerSubmissionInfo(num(sc.student.id), part).status === "submitted") {
+    throw forbidden("Your answers are submitted. Ask your teacher to reopen them if you need to change something.", "answers_submitted");
+  }
   const key = str(ctx.body?.key, 120, "Question");
   const found = findQuestion(sid, part, key);
   if (!found) throw notFound("That question is not part of this part any more.");
   if (!isAnswerable(found.question.type)) throw bad("This question does not take an answer.", "question_not_answerable");
+  const photoOnly = found.question.type === "photo";
+  const imageGiven = "image" in (ctx.body ?? {});
+  const photoValue = ctx.body?.image;
+  // Photo-only questions: removing the photo removes the answer.
+  if (photoOnly && imageGiven && (photoValue === null || photoValue === "")) {
+    const studentId = num(sc.student.id);
+    const old = get("SELECT image_file FROM question_responses WHERE student_id=? AND part=? AND question_key=?", studentId, part, key);
+    run("DELETE FROM question_responses WHERE student_id=? AND part=? AND question_key=?", studentId, part, key);
+    if (old?.image_file) deleteImageFile(String(old.image_file));
+    return { key, value: "", correct: null, hasPhoto: false, updatedAt: now() };
+  }
   const { value, correct } = answerQuestion(found.question, ctx.body?.value);
-  const wantsPhoto = "image" in (ctx.body ?? {}) && ctx.body.image !== null && ctx.body.image !== "";
-  if (wantsPhoto && !found.question.allowPhoto) throw bad("This question does not accept a photo.", "photo_not_allowed");
+  const wantsPhoto = imageGiven && photoValue !== null && photoValue !== "";
+  if (photoOnly && !wantsPhoto) throw bad("Attach a photo to answer this question.", "photo_required");
+  if (wantsPhoto && !found.question.allowPhoto && !photoOnly) throw bad("This question does not accept a photo.", "photo_not_allowed");
   const studentId = num(sc.student.id);
   const old = get("SELECT image_file FROM question_responses WHERE student_id=? AND part=? AND question_key=?", studentId, part, key);
   const oldFile = old?.image_file ? String(old.image_file) : null;
@@ -254,6 +271,37 @@ route("GET", "/teacher/sessions/:id/students/:studentId/parts/:part/answers/:key
   return new Response(new Uint8Array(img.data), {
     headers: { "Content-Type": img.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=60", "Content-Disposition": "inline" },
   });
+});
+
+/** Students can submit their guiding-question answers at any time while the part is open, including before the timer ends. */
+route("POST", "/student/parts/:n/answers/submit", (ctx) => {
+  const sc = requireStudent(ctx);
+  const part = partNo(ctx.params.n);
+  assertStudentCanRead(sc, part);
+  assertSubmissionAllowed(num(sc.session.id), part, num(sc.student.id));
+  if (ctx.body?.confirm !== true) throw bad("Confirm that you want to submit your answers.", "confirm_required");
+  const studentId = num(sc.student.id);
+  const latest = answerSubmissionInfo(studentId, part);
+  if (latest.status === "submitted") throw new HttpError(409, "answers_submitted", "You already submitted your answers for this part.");
+  const snapshot = answerSnapshot(studentId, part);
+  if (!snapshot.length) throw bad("Answer at least one guiding question before submitting.", "nothing_to_submit");
+  const revision = latest.revision + 1;
+  run(
+    "INSERT INTO question_submissions(student_id,part,revision,submitted_at,snapshot_json) VALUES(?,?,?,?,?)",
+    studentId, part, revision, now(), JSON.stringify(snapshot)
+  );
+  return { submission: answerSubmissionInfo(studentId, part) };
+});
+
+route("POST", "/teacher/sessions/:id/students/:studentId/parts/:part/answers/unlock", (ctx) => {
+  const { studentId, part } = teacherAnswerTarget(ctx);
+  const latest = answerSubmissionInfo(studentId, part);
+  if (latest.status !== "submitted") throw new HttpError(409, "not_submitted", "This student has not submitted answers for this part.");
+  run(
+    "UPDATE question_submissions SET unlocked_at=? WHERE student_id=? AND part=? AND revision=?",
+    now(), studentId, part, latest.revision
+  );
+  return { ok: true, submission: answerSubmissionInfo(studentId, part) };
 });
 
 /* ---------------- Student: ask the hint bot attached to one guiding question ---------------- */

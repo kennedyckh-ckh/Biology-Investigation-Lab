@@ -74,7 +74,7 @@ async function main() {
     db.prepare("UPDATE student_timers SET started_at=? WHERE session_id=? AND part=1").run(Date.now() - 60 * 60_000, sid);
     db.close();
     eq("when a student's time is up, writing is refused", (await add(a, "too late")).json?.error, "time_up");
-    eq("when a student's time is up, submitting is refused", (await api(a, "POST", "/student/submit-individual", { part: 1, confirm: true })).json?.error, "time_up");
+    eq("when a student's time is up, submitting is refused by default", (await api(a, "POST", "/student/submit-individual", { part: 1, confirm: true })).json?.error, "time_up");
     eq("teacher sees students out of time", (await api(t1, "GET", `${base}/status`)).json.timers[0].timer.expiredCount, 1);
   }
   const unlocked = await api(t1, "PUT", timer, { minutes: 15, enforce: false, mode: "student" });

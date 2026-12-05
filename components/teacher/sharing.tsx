@@ -64,6 +64,24 @@ export function Sharing({ session, onSaved }: { session: SessionDetail; onSaved:
     <div className="space-y-6">
       <section className="card flex flex-wrap items-center justify-between gap-4">
         <div className="max-w-xl">
+          <h3 className="text-lg font-bold">Class wall</h3>
+          <p className="mt-1 text-sm text-slate-600">When the wall is closed, students see a “Class wall is closed” message instead of shared responses, critiques and class discussion. You can still read everything here and on the projector.</p>
+        </div>
+        <button type="button" role="switch" aria-checked={session.classWallOpen} disabled={archived}
+          className={`btn-sm ${session.classWallOpen ? "btn-ghost" : "btn-primary"}`}
+          onClick={async () => {
+            try {
+              await api("PATCH", `/teacher/sessions/${session.id}`, { classWallOpen: !session.classWallOpen });
+              toast(session.classWallOpen ? "Class wall closed for students" : "Class wall opened for students");
+              onSaved();
+            } catch (e) { toast((e as ApiError).message, "err"); }
+          }}>
+          {session.classWallOpen ? "Close class wall" : "Open class wall"}
+        </button>
+      </section>
+
+      <section className="card flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-xl">
           <h3 className="text-lg font-bold">Anonymised class sharing</h3>
           <p className="mt-1 text-sm text-slate-600">When on, students and the projector see “Sample Response #1, #2…” instead of group names, so the class critiques the science rather than the people. Individual student names are never shown to the class either way.</p>
         </div>
