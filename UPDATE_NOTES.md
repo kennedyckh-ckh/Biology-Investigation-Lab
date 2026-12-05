@@ -47,7 +47,7 @@ These changes are in the files in this folder. Nothing has been pushed to GitHub
 ## 8. Cover page redesign and clipping fix
 - Same information and the same sign-in / join forms, restyled in `app/page.tsx` and `app/globals.css`: deeper navy → indigo → teal gradient, soft animated aurora, fine grid, glass feature cards, gradient headline, premium access card and continue cards. Motion respects `prefers-reduced-motion`.
 - The headline now uses a fluid size (`clamp`) and looser line height, and the gradient word has padding, so “Scientific Investigations” is not clipped on narrow screens or at the gradient edge.
-- The **Faculty of Education, The University of Hong Kong** and **Innovations in Biology** logos now sit together in the **bottom-right corner of the white footer**, at a larger size (36px tall, 44px on wider screens) with no chip behind them. The masthead's top-left stays blank; only the “Biology inquiry workspace” label remains at the top-right. Asset: `public/hku-faculty-of-education.png`.
+- Only the **Faculty of Education, The University of Hong Kong** logo appears on the cover, in the **bottom-right corner of the white footer** (40px tall, 48px on wider screens), with no chip. The Innovations in Biology logo was removed from the cover footer; the masthead's top-left stays blank and only the “Biology inquiry workspace” label remains at the top-right. Asset: `public/hku-faculty-of-education.png`.
 - The masthead tagline is now **Biology inquiry workspace** (replacing “Collaborative science inquiry platform”), shown with the stage icon; the duplicate badge was removed from the hero.
 
 ## 9. One AI-use wall, after the Class board
