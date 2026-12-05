@@ -89,10 +89,10 @@ export default function Home() {
             {/* Two separate logos. Each has its own light chip because the artwork uses dark lettering. */}
             <span className="cover-logo-chip">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-6 w-auto sm:h-7" width={467} height={105} />
+              <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-7 w-auto sm:h-8" width={467} height={105} />
             </span>
             <span className="cover-logo-chip">
-              <BrandLogo className="w-24 sm:w-32" priority />
+              <BrandLogo className="h-7 w-auto sm:h-8" priority />
             </span>
           </div>
           <p className="hidden items-center gap-2 text-xs font-semibold tracking-[0.12em] text-blue-100/90 uppercase sm:flex">

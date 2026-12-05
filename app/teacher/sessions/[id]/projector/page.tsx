@@ -105,7 +105,7 @@ export default function ProjectorPage({ params }: { params: Promise<{ id: string
     <div className="projector min-h-screen bg-gradient-to-b from-white via-blue-50/40 to-violet-50/50 px-[3vw] py-[2.5vh] text-slate-900">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
         <div className="flex flex-wrap items-center gap-3">
-          <BrandLogo className="w-36 sm:w-48" />
+          <BrandLogo className="h-auto w-36 sm:w-48" />
           <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">Projector view</span>
         </div>
         <div className={`flex flex-wrap items-center gap-2 ${hideBar ? "invisible" : ""}`}>
