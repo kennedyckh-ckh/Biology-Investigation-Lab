@@ -85,12 +85,15 @@ export default function Home() {
     <>
       <header className="platform-masthead cover-masthead">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-8">
-          <div className="cover-masthead-lockup flex shrink-0 items-center gap-2 rounded-xl">
-            {/* The HKU logo uses dark lettering, so both logos sit together on a light panel. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-6 w-auto sm:h-7" width={467} height={105} />
-            <span className="h-6 w-px shrink-0 bg-slate-300" aria-hidden="true" />
-            <BrandLogo className="w-28 sm:w-36" priority />
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            {/* Two separate logos. Each has its own light chip because the artwork uses dark lettering. */}
+            <span className="cover-logo-chip">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/hku-faculty-of-education.png" alt="Faculty of Education, The University of Hong Kong" className="h-6 w-auto sm:h-7" width={467} height={105} />
+            </span>
+            <span className="cover-logo-chip">
+              <BrandLogo className="w-24 sm:w-32" priority />
+            </span>
           </div>
           <p className="hidden items-center gap-2 text-xs font-semibold tracking-[0.12em] text-blue-100/90 uppercase sm:flex">
             <span className="grid h-6 w-6 place-items-center rounded-full bg-teal-300/15 text-teal-200" aria-hidden="true"><WorkspaceIcon name="enact" className="h-3.5 w-3.5" /></span>
