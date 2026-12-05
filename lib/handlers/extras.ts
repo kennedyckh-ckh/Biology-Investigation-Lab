@@ -109,6 +109,26 @@ route("PUT", "/teacher/sessions/:id/parts/:n/timer", (ctx) => {
   return { timer: timerFor(sid, part), serverTime: now() };
 });
 
+/**
+ * Reopen one student's part after their own (student-started) timer ran out.
+ * It changes only that student's access: everyone else keeps their own countdown.
+ */
+route("PUT", "/teacher/sessions/:id/students/:studentId/parts/:part/timer-unlock", (ctx) => {
+  const s = ownSession(ctx, ctx.params.id);
+  mustBeActive(s);
+  const sid = num(s.id);
+  const part = partNo(ctx.params.part);
+  const st = get("SELECT id,name FROM students WHERE id=? AND session_id=?", int(ctx.params.studentId, "Student ID"), sid);
+  if (!st) throw notFound("Student not found in this session.");
+  if (timerFor(sid, part)?.mode !== "student") throw bad("This part does not use a student-started timer.");
+  const row = get("SELECT started_at,unlocked_at FROM student_timers WHERE session_id=? AND part=? AND student_id=?", sid, part, num(st.id));
+  if (!row) throw new HttpError(409, "timer_not_started", "This student has not started their timer yet.");
+  const unlocked = ctx.body?.unlocked !== false;
+  run("UPDATE student_timers SET unlocked_at=? WHERE session_id=? AND part=? AND student_id=?", unlocked ? now() : null, sid, part, num(st.id));
+  audit("staff", ctx.auth.staff!.id, unlocked ? "timer.student_unlock" : "timer.student_relock", `session:${sid}:part:${part}:student:${num(st.id)}`);
+  return { timer: timerFor(sid, part, num(st.id)) };
+});
+
 route("POST", "/teacher/sessions/:id/parts/:n/timer/extend", (ctx) => {
   const { sid, part } = timerPart(ctx);
   const minutes = minutesOf(ctx.body?.minutes);

@@ -2,7 +2,6 @@
 import { useRef, useState } from "react";
 import { api, usePoll, fmtTime, ApiError } from "@/lib/client/api";
 import { Spinner, ErrorBox, Modal, Field, useToast, EntryBody, TagBadge, type TableData } from "@/components/ui";
-import { PART_TITLES } from "@/lib/constants";
 import { TimerControl } from "./timer-control";
 import type { SessionDetail, StatusResp } from "./types";
 
@@ -86,6 +85,13 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
       refresh();
     } catch (e) { toast((e as ApiError).message, "err"); }
     finally { setBusy(false); }
+  }
+  async function setTimerUnlock(studentId: number, part: number, name: string, unlocked: boolean) {
+    try {
+      await api("PUT", `/teacher/sessions/${session.id}/students/${studentId}/parts/${part}/timer-unlock`, { unlocked });
+      toast(unlocked ? `${name} can submit Part ${part} again` : `${name}'s part is locked again`);
+      refresh();
+    } catch (e) { toast((e as ApiError).message, "err"); }
   }
   async function reopenOne(studentId: number, part: number, name: string) {
     try {
@@ -172,7 +178,10 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
         <div className="grid gap-3 lg:grid-cols-3">
           {data.parts.map((p) => (
             <div key={p.part} className="card">
-              <div className="mb-3 text-sm font-bold">{PART_TITLES[p.part]}</div>
+              <div className="mb-3 text-sm font-bold">
+                {p.title}
+                {p.entryMode === "individual" && <span className="badge ml-2 bg-violet-100 text-violet-800">Individual entries</span>}
+              </div>
               <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label={`Visibility of Part ${p.part}`}>
                 {VIS.map((o) => (
                   <button key={o.v} role="radio" aria-checked={p.visibility === o.v} title={o.hint} disabled={busy || archived || p.visibility === o.v} onClick={() => setVis(p.part, o.v)} className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition ${p.visibility === o.v ? (o.v === "open" ? "bg-emerald-600 text-white" : o.v === "visible" ? "bg-amber-500 text-white" : "bg-slate-700 text-white") : "text-slate-600 hover:bg-white"}`}>
@@ -229,6 +238,8 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
                   {g.parts.map((p) => {
                     const open = data.parts[p.part - 1].visibility === "open";
                     const st = p.submission.status;
+                    const partTimer = data.timers.find((t) => t.part === p.part)?.timer;
+                    const studentStarted = partTimer?.mode === "student";
                     return (
                       <td key={p.part} className="p-3">
                         {st === "submitted" ? (
@@ -269,7 +280,21 @@ export function Monitor({ session, onRead, onSessionChanged }: { session: Sessio
                                     {my.status === "revising" ? "Reopened · View last submission" : "View submission"}
                                   </button>
                                   {my.status === "submitted" && !archived && <button className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-medium text-slate-700 hover:bg-slate-50" onClick={() => reopenOne(m.id, p.part, m.name)}>Unlock to resubmit</button>}
-                                </>) : <span className="text-slate-500">Not submitted</span>}</li>;
+                                </>) : <span className="text-slate-500">Not submitted</span>}
+                                  {studentStarted && (() => {
+                                    const st2 = m.timers?.[p.part - 1];
+                                    if (!st2) return null;
+                                    if (st2.notStarted) return <span className="text-slate-500">⏱ not started</span>;
+                                    if (!st2.expired) {
+                                      const left = Math.max(0, st2.endsAt - (Date.now() + offset.current));
+                                      return <span className="text-slate-600">⏱ {Math.ceil(left / 60000)} min left</span>;
+                                    }
+                                    return <>
+                                      <span className={`badge ${st2.unlocked ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900"}`}>{st2.unlocked ? "Time up · reopened" : "Time up"}</span>
+                                      {!archived && <button className="rounded border border-slate-300 bg-white px-1.5 py-0.5 font-medium text-slate-700 hover:bg-slate-50" onClick={() => setTimerUnlock(m.id, p.part, m.name, !st2.unlocked)}>{st2.unlocked ? "Lock again" : "Allow to submit"}</button>}
+                                    </>;
+                                  })()}
+                                </li>;
                               })}
                             </ul>
                           </details>

@@ -3,6 +3,15 @@ import { TONE, timerView, type TimerState } from "@/lib/client/clock";
 
 /** The countdown a student sees on a part when the teacher has set a time limit. */
 export function TimerBanner({ timer, now }: { timer: TimerState; now: number }) {
+  if (timer.unlocked) return (
+    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3" role="status">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-sm font-semibold text-emerald-900"><span aria-hidden="true">⏱</span>Your teacher reopened this part</div>
+        <span className="badge bg-emerald-100 text-emerald-800">Extra time</span>
+      </div>
+      <p className="mt-2 text-xs text-emerald-900">Your timer had finished, but you can now edit your work and submit it. Your saved work is unchanged.</p>
+    </div>
+  );
   const v = timerView(timer, now);
   const c = TONE[v.tone];
   return (

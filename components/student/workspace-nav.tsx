@@ -32,7 +32,7 @@ export function WorkspaceNav({ parts, tab, onTab, showQa = false, ai }: { parts:
           <WorkspaceIcon name={p.locked ? "lock" : partIcon(p.part)} className="h-3.5 w-3.5" />
           {p.submission?.status === "submitted" && <span aria-label="Submitted">✓</span>}
           Part {p.part}
-          <span className="ml-1 hidden font-normal sm:inline">· {p.title.split(": ")[1]}</span>
+          <span className="ml-1 hidden font-normal sm:inline">· {p.title.replace(/^Part\s\d+:\s*/i, "")}</span>
         </button>
       ))}
       {showQa && parts.some((p) => p.part === 3) && <NavButton active={tab === "qa"} onClick={() => onTab("qa")} icon="question">Q&amp;A wall</NavButton>}

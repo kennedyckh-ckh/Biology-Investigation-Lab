@@ -4,7 +4,7 @@ import { requireTeacher, ownSession, ownSetupSession, ownGroup, mustBeActive, su
 import { createSession, cloneSession, partConfig, setQuestions, activeGroupIds, entryTagsFor, designHintsFor, designHintsVisible, instructionBlocksFor, studentPart, touchDesignTemplate, ensureDesignSession, saveTagHints, setTagHintsVisible, tagHintsFor, tagHintsVisible } from "../sessions";
 import { entriesWhere, deleteImageFile } from "../entries";
 import { classBoardFor, critiquePromptsOf, stageCritiquePrompts, reactionsFor } from "../sharing";
-import { LIMITS, PART_TITLES, ONLINE_WINDOW_MS, DEFAULT_CRITIQUE_PROMPTS, type InstructionBlock } from "../constants";
+import { LIMITS, PART_TITLES, ONLINE_WINDOW_MS, DEFAULT_CRITIQUE_PROMPTS, MAX_QUESTION_OPTIONS, OPTION_MAX, normaliseQuestion, type GuidingQuestion, type InstructionBlock } from "../constants";
 import { randomUUID } from "node:crypto";
 import { attachmentInfo, attachmentRow, downloadExtraFile, downloadInstructionFile, extraInfo, extraRow, receiveInstructionFile, removeInstructionFile, uploadsInProgress, type ExtraKind } from "../instruction-files";
 import { revokeStudentTokens } from "../auth";
@@ -64,7 +64,7 @@ function templatePreview(templateId: number) {
     instructions: p.instructions,
     webLink: p.webLink,
     questions: p.questions.map((q) => q.text),
-    tasks: p.instructionBlocks.map((b) => ({ title: b.title, text: b.text, questions: b.questions, hasDiagram: !!b.attachment, hasPdf: !!b.pdf, webLink: b.webLink })),
+    tasks: p.instructionBlocks.map((b) => ({ title: b.title, text: b.text, questions: b.questions.map((q) => q.text), hasDiagram: !!b.attachment, hasPdf: !!b.pdf, webLink: b.webLink })),
     hasDiagram: !!p.diagram,
     hasFile: !!p.attachment,
   }));
@@ -234,6 +234,29 @@ function updateSessionSettings(ctx: Ctx) {
 route("PATCH", "/teacher/sessions/:id", updateSessionSettings);
 route("PATCH", "/teacher/sessions/:id/parts/:n/settings", updateSessionSettings);
 
+/** Accepts plain strings (older clients) or {text,type,options} objects. */
+function questionList(raw: unknown, max: number, label: string): GuidingQuestion[] {
+  if (!Array.isArray(raw)) throw bad(`${label} must be a list`);
+  const out = (raw as unknown[]).map((value) => {
+    if (typeof value !== "string" && (!value || typeof value !== "object" || Array.isArray(value))) throw bad(`${label} must be text or question objects.`);
+    if (value && typeof value === "object") {
+      const v = value as { text?: unknown; type?: unknown; options?: unknown };
+      const type = v.type === "mc" ? "mc" : v.type === "tf" ? "tf" : "text";
+      let options: string[] | undefined;
+      if (type === "mc") {
+        if (!Array.isArray(v.options)) throw bad("A multiple-choice question needs at least two options.");
+        options = (v.options as unknown[]).map((o) => str(o, OPTION_MAX, "Choice", { optional: true })).filter(Boolean).slice(0, MAX_QUESTION_OPTIONS);
+        if (options.length < 2) throw bad("A multiple-choice question needs at least two options.");
+        if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) throw bad("Choices in one question must be different.");
+      }
+      return { text: str(v.text, LIMITS.guidingQuestionMax, "Guiding question", { optional: true }), type, ...(options ? { options } : {}) } as GuidingQuestion;
+    }
+    return normaliseQuestion(str(value, LIMITS.guidingQuestionMax, label, { optional: true }));
+  }).filter((q) => q.text);
+  if (out.length > max) throw bad(`Use at most ${max} guiding questions.`);
+  return out;
+}
+
 route("PUT", "/teacher/sessions/:id/parts/:n", (ctx) => {
   const s = ownSetupSession(ctx, ctx.params.id);
   mustBeActive(s);
@@ -242,8 +265,9 @@ route("PUT", "/teacher/sessions/:id/parts/:n", (ctx) => {
   const instructions = str(b.instructions, LIMITS.instructionTextMax, "Instructions", { optional: true });
   const link = safeLink(b.webLink);
   if (!Array.isArray(b.questions)) throw bad("Guiding questions must be a list");
-  const qs = (b.questions as unknown[]).map((q) => str(q, LIMITS.guidingQuestionMax, "Guiding question", { optional: true })).filter(Boolean);
-  if (qs.length > 20) throw bad("At most 20 guiding questions per part");
+  const qs = questionList(b.questions, 20, "Guiding questions");
+  const customTitle = b.title === undefined ? undefined : str(b.title, 120, "Part name", { optional: true });
+  const entryMode = b.entryMode === undefined ? undefined : b.entryMode === "individual" ? "individual" : b.entryMode === "group" ? "group" : (() => { throw bad("Entry mode must be group or individual."); })();
   const sid = num(s.id);
   let blocks: InstructionBlock[] | undefined;
   if ("instructionBlocks" in b) {
@@ -268,13 +292,13 @@ route("PUT", "/teacher/sessions/:id/parts/:n", (ctx) => {
         title: str(value.title, LIMITS.instructionTitleMax, "Task heading", { optional: true }),
         text: str(value.text, LIMITS.instructionTextMax, "Task instructions"),
         webLink: value.webLink === undefined ? prior?.webLink ?? "" : safeLink(value.webLink),
-        questions: (questions as unknown[]).map((q) => str(q, LIMITS.guidingQuestionMax, "Task guiding question", { optional: true })).filter(Boolean),
+        questions: questionList(questions, LIMITS.taskQuestionCount, "Task guiding questions"),
       };
     });
   }
   const removedFiles: string[] = [];
   tx(() => {
-    run("UPDATE session_parts SET instructions=?, web_link=? WHERE session_id=? AND part=?", instructions, link, sid, part);
+    run("UPDATE session_parts SET instructions=?, web_link=?, title=COALESCE(?,title), entry_mode=COALESCE(?,entry_mode) WHERE session_id=? AND part=?", instructions, link, customTitle ?? null, entryMode ?? null, sid, part);
     setQuestions(sid, part, qs);
     if (blocks !== undefined) {
       run("INSERT INTO part_instruction_blocks(session_id,part,blocks_json) VALUES(?,?,?) ON CONFLICT(session_id,part) DO UPDATE SET blocks_json=excluded.blocks_json", sid, part, JSON.stringify(blocks));
@@ -493,7 +517,7 @@ route("DELETE", "/teacher/sessions/:id", (ctx) => {
   if (s.status !== "archived") throw forbidden("Archive the session first; only archived sessions can be deleted.", "not_archived");
   if (ctx.body?.confirmTitle !== s.title) throw bad("Type the session title to confirm deletion.", "confirm_required");
   const files = all("SELECT image_file FROM entries WHERE session_id=? AND image_file IS NOT NULL", num(s.id));
-  const attachments = all("SELECT storage_name FROM instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM task_instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM extra_instruction_files WHERE session_id=?", num(s.id), num(s.id), num(s.id));
+  const attachments = all("SELECT storage_name FROM instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM task_instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM extra_instruction_files WHERE session_id=? UNION ALL SELECT storage_name FROM part_chat WHERE session_id=?", num(s.id), num(s.id), num(s.id), num(s.id));
   tx(() => run("DELETE FROM sessions WHERE id=?", num(s.id)));
   files.forEach((f) => deleteImageFile(String(f.image_file)));
   attachments.forEach((f) => removeInstructionFile(String(f.storage_name)));
@@ -618,6 +642,7 @@ route("GET", "/teacher/sessions/:id/status", (ctx) => {
       classNo: m.class_no,
       online: !!m.last_beat && now() - num(m.last_beat) < ONLINE_WINDOW_MS,
       individualSubmissions: [1, 2, 3].map((part) => ({ part, ...individualSubmissionInfo(num(m.id), part) })),
+      timers: [1, 2, 3].map((part) => ({ part, ...timerFor(sid, part, num(m.id)) })),
     }));
     const parts = [1, 2, 3].map((part) => ({
       part,
@@ -644,7 +669,8 @@ route("GET", "/teacher/sessions/:id/status", (ctx) => {
   });
   const unassigned = all("SELECT COUNT(*) AS n FROM students WHERE session_id=? AND unassigned=1", sid)[0];
   const timers = [1, 2, 3].map((part) => ({ part, timer: timerFor(sid, part) }));
-  return { status: s.status, serverTime: now(), timers, designHintsVisible: designHintsVisible(sid), designHintCount, hints, unassignedCount: num(unassigned.n), parts: partConfig(sid).map((p) => ({ part: p.part, title: PART_TITLES[p.part], visibility: p.visibility })), groups, summary, recovery, overrides };
+  const configs = partConfig(sid);
+  return { status: s.status, serverTime: now(), timers, designHintsVisible: designHintsVisible(sid), designHintCount, hints, unassignedCount: num(unassigned.n), parts: configs.map((p) => ({ part: p.part, title: p.title, visibility: p.visibility, entryMode: p.entryMode })), groups, summary, recovery, overrides };
 });
 
 const individualPath = "/teacher/sessions/:id/students/:studentId/parts/:part/submission";

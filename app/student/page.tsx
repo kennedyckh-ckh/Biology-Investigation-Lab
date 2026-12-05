@@ -7,7 +7,6 @@ import { Header, Spinner, ErrorBox, useToast } from "@/components/ui";
 import { PartView, ReferencePanel } from "@/components/student/part-view";
 import { ClassBoard } from "@/components/student/class-board";
 import { QaWall } from "@/components/student/qa-wall";
-import { EmailButton } from "@/components/student/email-card";
 import { visibleStudentTab, WorkspaceNav, type StudentTab } from "@/components/student/workspace-nav";
 import { AiDeclarationPage, AiGuidePage } from "@/components/student/ai-pages";
 import type { StateResp } from "@/components/student/types";
@@ -64,7 +63,9 @@ export default function StudentPage() {
         sub={`${data.student.name} · ${data.student.class} · No. ${data.student.classNo} · ${data.group.name}`}
         right={
           <>
-            <EmailButton email={data.student.email ?? ""} onSaved={refresh} />
+            <a className="btn-ghost btn-sm" href="/api/student/download.docx?part=all" download title="Download your own entries as a Word document">
+              ⬇ My work (Word)
+            </a>
             <div className="hidden items-center gap-1 sm:flex" aria-label="Group members">
               {data.group.members.map((m) => (
                 <span key={m.id} title={`${m.name} (${m.class}/${m.classNo})${m.online ? " – online" : ""}`} className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold ${m.me ? "bg-blue-700 text-white" : "bg-violet-100 text-violet-800"} ${m.online ? "ring-2 ring-emerald-400" : "opacity-70"}`}>

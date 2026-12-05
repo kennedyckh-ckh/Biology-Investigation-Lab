@@ -141,7 +141,7 @@ async function main() {
     { title: "Predict", text: "Record a prediction.", webLink: "https://example.org/predict", questions: ["What do you predict?", "Why?"] },
     { title: "", text: "Explain your reasoning.", webLink: "https://example.org/explain", questions: ["What evidence supports your reasoning?"] },
   ];
-  const taskContent = (items) => items.map(({ title, text, webLink, questions }) => ({ title, text, webLink, questions }));
+  const taskContent = (items) => items.map(({ title, text, webLink, questions }) => ({ title, text, webLink, questions: questions.map((q) => q.text) }));
   eq("existing part starts with no task blocks", (await api(t1, "GET", sessionBase)).json.parts[0].instructionBlocks.length, 0);
   eq("another teacher cannot add blocks", (await api(t2, "PUT", `${sessionBase}/parts/1`, { ...partEdit, instructionBlocks: blocks })).status, 404);
   eq("teacher saves ordered task blocks", (await api(t1, "PUT", `${sessionBase}/parts/1`, { ...partEdit, instructionBlocks: blocks })).status, 200);
@@ -149,15 +149,15 @@ async function main() {
   eq("too many blocks rejected", (await api(t1, "PUT", `${sessionBase}/parts/1`, { ...partEdit, instructionBlocks: Array(13).fill(blocks[0]) })).status, 400);
   eq("an older client can save instructions without removing the blocks", (await api(t1, "PUT", `${sessionBase}/parts/1`, partEdit)).status, 200);
   const oldTasks = blocks.map(({ title, text, webLink }) => ({ title, text, webLink }));
-  eq("an older task editor cannot erase guiding questions by omitting them", (await api(t1, "PUT", `${sessionBase}/parts/1`, { ...partEdit, instructionBlocks: oldTasks })).json.parts[0].instructionBlocks[0].questions.join("|"), blocks[0].questions.join("|"));
+  eq("an older task editor cannot erase guiding questions by omitting them", (await api(t1, "PUT", `${sessionBase}/parts/1`, { ...partEdit, instructionBlocks: oldTasks })).json.parts[0].instructionBlocks[0].questions.map((q) => q.text).join("|"), blocks[0].questions.join("|"));
   const putQuestions = (questions) => api(t1, "PUT", `${sessionBase}/parts/1`, { ...partEdit, instructionBlocks: [{ ...blocks[0], questions }, blocks[1]] });
   eq("task question field must be a list", (await putQuestions("not a list")).status, 400);
   eq("task question item must be text", (await putQuestions([42])).status, 400);
   eq("task question length is limited", (await putQuestions(["q".repeat(501)])).status, 400);
   eq("task question count is limited", (await putQuestions(Array(21).fill("Question?"))).status, 400);
   const cleared = (await putQuestions([])).json.parts[0].instructionBlocks;
-  check("clearing one task's questions leaves the other task untouched", cleared[0].questions.length === 0 && cleared[1].questions[0] === blocks[1].questions[0]);
-  eq("task question text is trimmed and empty entries ignored", (await putQuestions(["  ", " What do you predict? ", "Why?"])).json.parts[0].instructionBlocks[0].questions.join("|"), blocks[0].questions.join("|"));
+  check("clearing one task's questions leaves the other task untouched", cleared[0].questions.length === 0 && cleared[1].questions[0].text === blocks[1].questions[0]);
+  eq("task question text is trimmed and empty entries ignored", (await putQuestions(["  ", " What do you predict? ", "Why?"])).json.parts[0].instructionBlocks[0].questions.map((q) => q.text).join("|"), blocks[0].questions.join("|"));
   eq("teacher can prepare blocks for a locked part", (await api(t1, "PUT", `${sessionBase}/parts/2`, { ...partEdit, instructionBlocks: blocks })).status, 200);
   const tasksState = (await api(s1, "GET", "/student/state")).json;
   eq("students receive ordered blocks with their own links and questions", JSON.stringify(taskContent(tasksState.parts[0].instructionBlocks)), JSON.stringify(blocks));
@@ -206,13 +206,13 @@ async function main() {
   eq("teacher can read but not edit via preview endpoint", (await api(t1, "PUT", preview, {})).status, 405);
   eq("owner preview streams open task diagrams", (await api(t1, "GET", `${preview}${taskPath(1, taskIds[0])}`)).headers.get("content-type"), "image/png");
   const studentPreview = (await api(t1, "GET", preview)).json;
-  eq("teacher's Student view shows the same task questions", JSON.stringify(studentPreview.parts[0].instructionBlocks[0].questions), JSON.stringify(blocks[0].questions));
+  eq("teacher's Student view shows the same task questions", JSON.stringify(studentPreview.parts[0].instructionBlocks[0].questions.map((q) => q.text)), JSON.stringify(blocks[0].questions));
   check("preview includes open task content and strips locked tasks and private group state", studentPreview.parts[0].instructionBlocks[0].attachment.name === "First diagram.png" && studentPreview.parts[1].locked && !studentPreview.parts[1].instructionBlocks && !studentPreview.group);
   await api(t1, "PUT", `${sessionBase}/parts/1`, { ...partEdit, instructionBlocks: savedTasks.slice().reverse() });
   const reordered = (await api(s1, "GET", "/student/state")).json.parts[0].instructionBlocks;
   check("task diagrams and links follow their block when reordered", reordered[0].id === taskIds[1] && reordered[0].attachment.name === "Second diagram.png"
     && reordered[0].webLink === blocks[1].webLink && reordered[1].attachment.name === "First diagram.png" && reordered[1].webLink === blocks[0].webLink);
-  check("questions follow their tasks and keep question order", reordered[0].questions[0] === blocks[1].questions[0] && JSON.stringify(reordered[1].questions) === JSON.stringify(blocks[0].questions));
+  check("questions follow their tasks and keep question order", reordered[0].questions[0].text === blocks[1].questions[0] && JSON.stringify(reordered[1].questions.map((q) => q.text)) === JSON.stringify(blocks[0].questions));
   await api(t1, "PUT", `${sessionBase}/parts/1`, { ...partEdit, instructionBlocks: savedTasks });
   eq("teacher can clear the task blocks explicitly", (await api(t1, "PUT", `${sessionBase}/parts/2`, { ...partEdit, instructionBlocks: [] })).json.parts[1].instructionBlocks.length, 0);
   eq("removed tasks no longer have a diagram", (await api(t1, "GET", `${sessionBase}${taskPath(2, lockedId)}`)).status, 404);

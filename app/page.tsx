@@ -42,8 +42,8 @@ export default function Home() {
   }, []);
 
   const access = (
-    <section aria-label="Platform access" className="w-full rounded-2xl border border-blue-200/70 bg-white px-5 pt-5 pb-6 text-slate-900 shadow-2xl shadow-blue-950/30 sm:px-7 sm:pt-6 sm:pb-7">
-      <p className="mb-3 flex items-center gap-2 text-xs font-semibold tracking-[0.13em] text-blue-800 uppercase"><WorkspaceIcon name="lock" /> Platform access</p>
+    <section aria-label="Platform access" className="cover-access w-full rounded-[1.6rem] px-5 pt-5 pb-6 text-slate-900 sm:px-7 sm:pt-6 sm:pb-7">
+      <p className="mb-4 flex items-center gap-2 text-[11px] font-bold tracking-[0.16em] text-blue-800 uppercase"><span className="grid h-6 w-6 place-items-center rounded-full bg-blue-100 text-blue-800"><WorkspaceIcon name="lock" /></span> Platform access</p>
       <div className="mb-6 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 text-sm font-semibold" role="tablist" aria-label="Choose your role">
         {(["student", "staff"] as const).map((m) => {
           const active = mode === m;
@@ -83,50 +83,74 @@ export default function Home() {
 
   return (
     <>
-      <header className="platform-masthead">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-5 px-5 py-3 sm:px-8">
+      <header className="platform-masthead cover-masthead">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-5 px-5 py-3.5 sm:px-8">
           <BrandLogo className="w-48 rounded-md bg-white px-2 py-0.5 sm:w-58" priority />
-          <p className="hidden border-l border-blue-600 pl-5 text-xs font-semibold tracking-wide text-blue-100 sm:block">Collaborative science inquiry platform</p>
+          <p className="hidden items-center gap-2 text-xs font-semibold tracking-[0.14em] text-blue-100/90 uppercase sm:flex">
+            <span className="cover-live-dot" aria-hidden="true" />
+            Collaborative science inquiry platform
+          </p>
         </div>
       </header>
-      <main>
-        <div className="cover-hero relative isolate overflow-hidden text-white">
-          <HeroBackdrop className="pointer-events-none absolute inset-0 -z-10 h-full w-full text-blue-300/15" />
-          <div className="mx-auto grid max-w-6xl gap-x-14 gap-y-7 px-4 pt-8 pb-10 sm:px-8 sm:pt-10 lg:grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] lg:pt-12 lg:pb-14">
-            <div className="min-w-0 lg:col-start-1 lg:row-start-1 lg:self-end">
-              <p className="inline-flex items-center gap-2 rounded-full border border-blue-400/40 bg-blue-900/60 px-3 py-1 text-xs font-semibold tracking-[0.12em] text-blue-100 uppercase">
-                <WorkspaceIcon name="enact" /> Biology inquiry workspace
+
+      <main className="cover-shell">
+        <section className="cover-hero relative isolate overflow-hidden">
+          <div className="cover-aurora" aria-hidden="true">
+            <span className="cover-orb cover-orb-a" />
+            <span className="cover-orb cover-orb-b" />
+            <span className="cover-orb cover-orb-c" />
+          </div>
+          <div className="cover-grid" aria-hidden="true" />
+          <HeroBackdrop className="cover-dna pointer-events-none absolute inset-0 -z-10 h-full w-full" />
+
+          <div className="relative mx-auto grid max-w-6xl items-center gap-x-16 gap-y-10 px-4 pt-10 pb-12 sm:px-8 sm:pt-14 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,0.96fr)] lg:pt-16 lg:pb-20">
+            <div className="min-w-0">
+              <p className="cover-eyebrow">
+                <span className="cover-eyebrow-mark" aria-hidden="true">
+                  <WorkspaceIcon name="enact" />
+                </span>
+                Biology inquiry workspace
               </p>
-              <h1 className="mt-4 text-[2.35rem] leading-[1.04] font-bold tracking-tight text-white sm:text-[3.4rem] lg:text-[3.9rem]">
-                Scientific<br />Investigations
+
+              <h1 className="cover-title mt-5 text-[2.6rem] leading-[0.98] font-black tracking-tight text-white sm:text-[3.7rem] lg:text-[4.15rem]">
+                Scientific
+                <span className="cover-title-accent block">Investigations</span>
               </h1>
-              <p className="mt-4 max-w-[38ch] text-base leading-relaxed text-blue-100 sm:text-lg">
+
+              <p className="mt-5 max-w-[40ch] text-base leading-relaxed text-blue-100/90 sm:text-lg">
                 Plan an investigation, collect evidence, and use it to explain what you found.
               </p>
-            </div>
-            <div className="min-w-0 lg:col-start-1 lg:row-start-2">
-              <ul className="grid gap-3 sm:grid-cols-3 lg:max-w-xl">
-                {FEATURES.map((f) => (
-                  <li key={f.title} className="flex gap-3 rounded-xl border border-blue-400/25 bg-white/[0.06] p-3.5 backdrop-blur-sm sm:block">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-blue-100 text-blue-900"><WorkspaceIcon name={f.icon} className="h-5 w-5" /></span>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-white sm:mt-2.5">{f.title}</p>
-                      <p className="mt-1 text-xs leading-relaxed text-blue-100">{f.desc}</p>
-                    </div>
+
+              <ul className="mt-8 grid gap-3 sm:grid-cols-3 lg:max-w-2xl">
+                {FEATURES.map((f, i) => (
+                  <li key={f.title} className="cover-feature group">
+                    <span className="cover-feature-index" aria-hidden="true">{String(i + 1).padStart(2, "0")}</span>
+                    <span className="cover-feature-icon">
+                      <WorkspaceIcon name={f.icon} className="h-5 w-5" />
+                    </span>
+                    <p className="mt-3 text-sm font-bold text-white">{f.title}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-blue-100/75">{f.desc}</p>
                   </li>
                 ))}
               </ul>
+
               {(me?.student?.sessionStatus === "active" || me?.staff) && (
-                <div className="mt-6 space-y-2 lg:max-w-xl">
+                <div className="mt-7 space-y-2 lg:max-w-2xl">
                   {me?.student?.sessionStatus === "active" && <ContinueCard label={`Continue as ${me.student.name}`} sub={me.student.sessionTitle} badge="Active session" href="/student" />}
                   {me?.staff && <ContinueCard label={`Continue as ${me.staff.name}`} sub={me.staff.role === "teacher" ? "Teacher dashboard" : "Teacher Educator dashboard"} badge="Signed in" href={me.staff.role === "teacher" ? "/teacher" : "/educator"} />}
                 </div>
               )}
             </div>
-            <div className="row-start-2 min-w-0 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:w-full lg:max-w-md lg:self-center lg:justify-self-end">{access}</div>
+
+            <div className="w-full min-w-0 lg:justify-self-end">
+              {access}
+            </div>
           </div>
-        </div>
+
+          <div className="cover-ribbon" aria-hidden="true" />
+        </section>
       </main>
+
       <footer className="border-t border-slate-200 bg-white">
         <p className="mx-auto max-w-6xl px-4 py-5 text-xs text-slate-500 sm:px-8">Innovations in Biology Investigations · Scientific Investigations platform</p>
       </footer>
@@ -148,19 +172,19 @@ function ContinueCard({
   return (
     <a
       href={href}
-      className="group flex items-center justify-between rounded-lg border border-slate-200 bg-white p-3 transition hover:border-blue-400"
+      className="cover-continue group flex items-center justify-between rounded-2xl p-3.5"
     >
       <div className="min-w-0 pr-3">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
           {badge}
         </span>
-        <span className="mt-0.5 block truncate text-sm font-bold text-slate-900 group-hover:text-indigo-700">
+        <span className="mt-0.5 block truncate text-sm font-bold text-white group-hover:text-white">
           {label}
         </span>
-        <span className="block truncate text-xs text-slate-500">{sub}</span>
+        <span className="block truncate text-xs text-blue-100/80">{sub}</span>
       </div>
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700 transition group-hover:bg-indigo-600 group-hover:text-white">
+      <span className="cover-continue-arrow flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition">
         →
       </span>
     </a>

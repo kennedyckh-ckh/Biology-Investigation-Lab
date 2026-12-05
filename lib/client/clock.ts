@@ -7,6 +7,8 @@ export interface TimerState {
   notStarted?: boolean;
   startedCount?: number;
   expiredCount?: number;
+  /** Student-started timer reopened by the teacher for this student. */
+  unlocked?: boolean;
   startedAt: number;
   endsAt: number;
   enforce: boolean;

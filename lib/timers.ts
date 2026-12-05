@@ -18,6 +18,8 @@ export interface TimerInfo {
   /** Teacher view of a student-started timer: how many students have started, and how many have run out of time. */
   startedCount?: number;
   expiredCount?: number;
+  /** Student-started timer only: the teacher reopened this student's part after time ran out. */
+  unlocked?: boolean;
 }
 
 function timerRow(sessionId: number, part: number) {
@@ -41,14 +43,15 @@ export function timerFor(sessionId: number, part: number, studentId?: number): T
   }
   const durationMs = num(r.duration_ms);
   if (studentId !== undefined) {
-    const s = get("SELECT started_at FROM student_timers WHERE student_id=? AND part=? AND session_id=?", studentId, part, sessionId);
-    if (!s) return { mode, durationMs, startedAt: 0, endsAt: 0, enforce, expired: false, notStarted: true };
+    const s = get("SELECT started_at,unlocked_at FROM student_timers WHERE student_id=? AND part=? AND session_id=?", studentId, part, sessionId);
+    if (!s) return { mode, durationMs, startedAt: 0, endsAt: 0, enforce, expired: false, notStarted: true, unlocked: false };
     const startedAt = num(s.started_at);
     const endsAt = startedAt + durationMs;
-    return { mode, durationMs, startedAt, endsAt, enforce, expired: now() >= endsAt };
+    const unlocked = s.unlocked_at != null;
+    return { mode, durationMs, startedAt, endsAt, enforce, expired: now() >= endsAt, unlocked };
   }
   const counts = get(
-    "SELECT COUNT(*) AS started, SUM(CASE WHEN started_at + ? <= ? THEN 1 ELSE 0 END) AS expired FROM student_timers WHERE session_id=? AND part=?",
+    "SELECT COUNT(*) AS started, SUM(CASE WHEN started_at + ? <= ? AND unlocked_at IS NULL THEN 1 ELSE 0 END) AS expired FROM student_timers WHERE session_id=? AND part=?",
     durationMs, now(), sessionId, part
   );
   return {
@@ -72,6 +75,8 @@ export function assertTimeLeft(sessionId: number, part: number, graceMs = 0, stu
   const t = timerFor(sessionId, part, studentId);
   if (!t || !t.enforce) return;
   if (t.notStarted) throw forbidden("Start your timer for this part before you write or submit.", "timer_not_started");
+  // A teacher can reopen one student's part after their time is up, without changing anyone else's countdown.
+  if (t.unlocked) return;
   if (now() >= t.endsAt + graceMs) {
     throw forbidden("Time is up for this part. Your saved work is kept. Ask your teacher if you need more time.", "time_up");
   }

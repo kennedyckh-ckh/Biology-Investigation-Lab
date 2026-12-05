@@ -14,7 +14,7 @@ import { entriesWhere, validateTag, validateTable, saveImage, deleteImageFile, r
 import { entryTagsFor, studentPart } from "../sessions";
 import { classBoardFor, critiquePromptsOf, reactionsFor } from "../sharing";
 import { attachmentRow, downloadExtraFile, downloadInstructionFile, extraRow } from "../instruction-files";
-import { LIMITS, PART_TITLES, ONLINE_WINDOW_MS } from "../constants";
+import { LIMITS, ONLINE_WINDOW_MS, partTitle } from "../constants";
 import { assertTimeLeft } from "../timers";
 import { aiPolicyFor } from "../ai-policy";
 
@@ -85,13 +85,23 @@ route("GET", "/student/parts/:n/tasks/:taskId/pdf", (ctx) => {
   return downloadExtraFile(extraRow(num(sc.session.id), part, "task_pdf", ctx.params.taskId), "task_pdf");
 });
 
+function entryModeOf(sessionId: number, part: number): "group" | "individual" {
+  return get("SELECT entry_mode FROM session_parts WHERE session_id=? AND part=?", sessionId, part)?.entry_mode === "individual" ? "individual" : "group";
+}
+
 route("GET", "/student/entries", (ctx) => {
   const sc = requireStudent(ctx);
   const part = partNo(ctx.query.get("part"));
   assertStudentCanRead(sc, part);
-  const entries = entriesWhere("e.group_id=? AND e.part=?", num(sc.group.id), part).map((e) => ({ ...e, mine: e.studentId === num(sc.student.id) }));
-  const editing = onlineEditors(num(sc.group.id), part, num(sc.student.id)).map((r) => ({ studentId: num(r.student_id), name: r.name, entryId: num(r.editing_entry_id) }));
-  return { entries, editing, submission: submissionInfo(num(sc.group.id), part), individualSubmission: individualSubmissionInfo(num(sc.student.id), part) };
+  const mode = entryModeOf(num(sc.session.id), part);
+  // In individual mode each student sees only their own entries; group entries are not collected at all.
+  const entries = entriesWhere(
+    mode === "individual" ? "e.student_id=? AND e.part=?" : "e.group_id=? AND e.part=?",
+    mode === "individual" ? num(sc.student.id) : num(sc.group.id),
+    part
+  ).map((e) => ({ ...e, mine: e.studentId === num(sc.student.id) }));
+  const editing = mode === "individual" ? [] : onlineEditors(num(sc.group.id), part, num(sc.student.id)).map((r) => ({ studentId: num(r.student_id), name: r.name, entryId: num(r.editing_entry_id) }));
+  return { entries, editing, entryMode: mode, submission: submissionInfo(num(sc.group.id), part), individualSubmission: individualSubmissionInfo(num(sc.student.id), part) };
 });
 
 function bodyText(v: unknown): string {
@@ -229,6 +239,8 @@ route("POST", "/student/submit", (ctx) => {
   const part = partNo(b.part);
   if (b.confirm !== true) throw bad("Please confirm the submission", "confirm_required");
   assertStudentCanEdit(sc, part);
+  if (entryModeOf(num(sc.session.id), part) === "individual")
+    throw bad("This part collects individual entries. Use “Submit my work” instead; group submission is turned off for this part.", "individual_mode");
   const gid = num(sc.group.id);
   return tx(() => {
     const entries = entriesWhere("e.group_id=? AND e.part=?", gid, part);
@@ -279,9 +291,10 @@ route("GET", "/student/reference", (ctx) => {
   return {
     parts: earlier.map((p) => {
       const sub = get("SELECT revision,submitted_at,snapshot_json FROM part_submissions WHERE group_id=? AND part=? ORDER BY revision DESC LIMIT 1", gid, p);
+      const title = partTitle(p, get("SELECT title FROM session_parts WHERE session_id=? AND part=?", num(sc.session.id), p)?.title);
       return sub
-        ? { part: p, title: PART_TITLES[p], submitted: true, revision: num(sub.revision), submittedAt: num(sub.submitted_at), entries: JSON.parse(String(sub.snapshot_json)) }
-        : { part: p, title: PART_TITLES[p], submitted: false, entries: [] };
+        ? { part: p, title, submitted: true, revision: num(sub.revision), submittedAt: num(sub.submitted_at), entries: JSON.parse(String(sub.snapshot_json)) }
+        : { part: p, title, submitted: false, entries: [] };
     }),
   };
 });

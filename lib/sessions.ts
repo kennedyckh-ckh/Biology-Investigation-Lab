@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { constants as fsConstants, copyFileSync } from "node:fs";
 import path from "node:path";
 import { UPLOAD_DIR, all, get, run, tx, now, num, type Row } from "./db";
-import { DEFAULT_CRITIQUE_PROMPTS, PART_TITLES, TAGS, type DesignTagHint, type InstructionBlock } from "./constants";
+import { DEFAULT_CRITIQUE_PROMPTS, TAGS, partTitle, normaliseQuestion, type DesignTagHint, type GuidingQuestion, type InstructionBlock } from "./constants";
 import { attachmentInfo, extraInfo, removeInstructionFile, taskAttachmentInfo, taskPdfInfo } from "./instruction-files";
 import { stageCritiquePrompts } from "./sharing";
 import { timerFor } from "./timers";
@@ -84,13 +84,18 @@ export function touchDesignTemplate(sessionId: number) {
 
 /** Removes a template's design session and its stored instruction files. */
 export function deleteDesignSession(sessionId: number) {
-  const files = all("SELECT storage_name FROM instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM task_instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM extra_instruction_files WHERE session_id=?", sessionId, sessionId, sessionId);
+  const files = all("SELECT storage_name FROM instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM task_instruction_attachments WHERE session_id=? UNION ALL SELECT storage_name FROM extra_instruction_files WHERE session_id=? UNION ALL SELECT storage_name FROM part_chat WHERE session_id=?", sessionId, sessionId, sessionId, sessionId);
   run("DELETE FROM sessions WHERE id=? AND template_design=1", sessionId);
   files.forEach((f) => removeInstructionFile(String(f.storage_name)));
 }
 
-export function questionsFor(sessionId: number, part: number): { id: number; text: string }[] {
-  return all("SELECT id,text FROM session_questions WHERE session_id=? AND part=? ORDER BY position,id", sessionId, part).map((q) => ({ id: num(q.id), text: String(q.text) }));
+export function questionsFor(sessionId: number, part: number): (GuidingQuestion & { id: number })[] {
+  return all("SELECT id,text,qtype,options_json FROM session_questions WHERE session_id=? AND part=? ORDER BY position,id", sessionId, part).map((q) => {
+    const type = q.qtype === "mc" ? "mc" : q.qtype === "tf" ? "tf" : "text";
+    let options: string[] = [];
+    try { options = JSON.parse(String(q.options_json ?? "[]")) as string[]; } catch { options = []; }
+    return { id: num(q.id), text: String(q.text), type, ...(type === "mc" ? { options } : {}) };
+  });
 }
 
 export function instructionBlocksFor(sessionId: number, part: number, prefix?: string): InstructionBlock[] {
@@ -101,7 +106,8 @@ export function instructionBlocksFor(sessionId: number, part: number, prefix?: s
   const pdfs = prefix && blocks.length ? taskPdfInfo(sessionId, part, prefix) : null;
   return blocks.map(({ id, title, text, webLink, questions }, i) => {
     const taskId = id ?? `legacy-${i + 1}`;
-    return { id: taskId, title, text, webLink: webLink ?? "", questions: questions ?? [], ...(prefix ? { attachment: files?.get(taskId) ?? null, pdf: pdfs?.get(taskId) ?? null } : {}) };
+    const list = Array.isArray(questions) ? questions : [];
+    return { id: taskId, title, text, webLink: webLink ?? "", questions: list.map(normaliseQuestion).filter((q) => q.text), ...(prefix ? { attachment: files?.get(taskId) ?? null, pdf: pdfs?.get(taskId) ?? null } : {}) };
   });
 }
 
@@ -112,6 +118,8 @@ export function partConfig(sessionId: number) {
     const p = get("SELECT * FROM session_parts WHERE session_id=? AND part=?", sessionId, part)!;
     return {
       part,
+      title: partTitle(part, p.title),
+      entryMode: p.entry_mode === "individual" ? "individual" : "group",
       instructions: String(p.instructions),
       instructionBlocks: instructionBlocksFor(sessionId, part, prefix),
       webLink: String(p.web_link),
@@ -123,6 +131,7 @@ export function partConfig(sessionId: number) {
       critiquePrompts: promptLists[part],
       tagHints: tagHintsFor(sessionId, part),
       tagHintsVisible: tagHintsVisible(sessionId, part),
+      chat: chatInfo(sessionId, part),
     };
   });
 }
@@ -132,7 +141,7 @@ export function studentPart(sessionId: number, part: number, prefix = "/api/stud
   const p = get("SELECT * FROM session_parts WHERE session_id=? AND part=?", sessionId, part)!;
   const vis = String(p.visibility);
   if (vis === "hidden") return null;
-  const base = { part, title: PART_TITLES[part], locked: vis !== "open" };
+  const base = { part, title: partTitle(part, p.title), locked: vis !== "open" };
   if (base.locked) return base;
   const entryTags = entryTagsFor(sessionId, part);
   return {
@@ -144,6 +153,8 @@ export function studentPart(sessionId: number, part: number, prefix = "/api/stud
     diagram: extraInfo(sessionId, part, "part_diagram", prefix),
     questions: questionsFor(sessionId, part),
     entryTags,
+    entryMode: p.entry_mode === "individual" ? "individual" : "group",
+    hintChat: chatEnabled(sessionId, part),
     timer: timerFor(sessionId, part, studentId),
     ...(tagHintsVisible(sessionId, part) ? { designTagHints: tagHintsFor(sessionId, part).filter(({ tag }) => entryTags.includes(tag)) } : {}),
   };
@@ -233,9 +244,14 @@ function copySessionDesign(sourceId: number, teacherId: number, title: string, o
         origin.pedagogyNotes, num(src.anonymise_sharing), String(src.critique_prompts_json), origin.aiCriteria, now()
       ).id;
       for (const p of all("SELECT * FROM session_parts WHERE session_id=? ORDER BY part", sourceId)) {
-        run("INSERT INTO session_parts(session_id,part,instructions,web_link,visibility) VALUES(?,?,?,?,?)", sid, num(p.part), String(p.instructions), String(p.web_link), num(p.part) === 1 ? "open" : "visible");
+        run("INSERT INTO session_parts(session_id,part,instructions,web_link,visibility,title,entry_mode) VALUES(?,?,?,?,?,?,?)", sid, num(p.part), String(p.instructions), String(p.web_link), num(p.part) === 1 ? "open" : "visible", String(p.title ?? ""), p.entry_mode === "individual" ? "individual" : "group");
       }
-      run("INSERT INTO session_questions(session_id,part,position,text) SELECT ?,part,position,text FROM session_questions WHERE session_id=?", sid, sourceId);
+      run("INSERT INTO session_questions(session_id,part,position,text,qtype,options_json) SELECT ?,part,position,text,qtype,options_json FROM session_questions WHERE session_id=?", sid, sourceId);
+      // The hint chatbot's PDF travels with the copy (a real copy, so deleting one session cannot break the other).
+      for (const c of all("SELECT * FROM part_chat WHERE session_id=?", sourceId)) {
+        const storage = c.storage_name ? copyFile(c.storage_name) : null;
+        run("INSERT INTO part_chat(session_id,part,enabled,storage_name,name,size,excerpt) VALUES(?,?,?,?,?,?,?)", sid, num(c.part), num(c.enabled), storage ?? "", String(c.name), num(c.size), String(c.excerpt));
+      }
       run("INSERT INTO session_entry_tags(session_id,tags_json) SELECT ?,tags_json FROM session_entry_tags WHERE session_id=?", sid, sourceId);
       run("INSERT INTO stage_settings(session_id,part,tags_json,prompts_json) SELECT ?,part,tags_json,prompts_json FROM stage_settings WHERE session_id=?", sid, sourceId);
       run("INSERT INTO design_tag_hints(session_id,hints_json) SELECT ?,hints_json FROM design_tag_hints WHERE session_id=?", sid, sourceId);
@@ -264,9 +280,23 @@ function copySessionDesign(sourceId: number, teacherId: number, title: string, o
   }
 }
 
-export function setQuestions(sessionId: number, part: number, questions: string[]) {
+export function setQuestions(sessionId: number, part: number, questions: GuidingQuestion[]) {
   run("DELETE FROM session_questions WHERE session_id=? AND part=?", sessionId, part);
-  questions.forEach((q, i) => run("INSERT INTO session_questions(session_id,part,position,text) VALUES(?,?,?,?)", sessionId, part, i, q));
+  questions.forEach((q, i) => run(
+    "INSERT INTO session_questions(session_id,part,position,text,qtype,options_json) VALUES(?,?,?,?,?,?)",
+    sessionId, part, i, q.text, q.type, JSON.stringify(q.type === "mc" ? q.options ?? [] : [])
+  ));
+}
+
+export function chatInfo(sessionId: number, part: number) {
+  const row = get("SELECT enabled,name,size FROM part_chat WHERE session_id=? AND part=?", sessionId, part);
+  return row ? { enabled: !!num(row.enabled), name: String(row.name ?? ""), size: num(row.size) } : { enabled: false, name: "", size: 0 };
+}
+
+/** Whether a part has a hint chatbot with a readable PDF behind it. */
+export function chatEnabled(sessionId: number, part: number): boolean {
+  const row = get("SELECT enabled,excerpt FROM part_chat WHERE session_id=? AND part=?", sessionId, part);
+  return !!row && !!num(row.enabled) && !!String(row.excerpt ?? "").trim();
 }
 
 export function activeGroupIds(sessionId: number): number[] {

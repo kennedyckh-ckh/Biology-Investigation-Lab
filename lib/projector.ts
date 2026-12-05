@@ -1,5 +1,5 @@
 import { all, get, now, num, type Row } from "./db";
-import { PART_TITLES, ONLINE_WINDOW_MS } from "./constants";
+import { ONLINE_WINDOW_MS } from "./constants";
 import { partConfig } from "./sessions";
 import { publishedShares, publishedAi } from "./sharing";
 import { submissionInfo } from "./authz";
@@ -15,7 +15,7 @@ export function projectorData(s: Row) {
   const sid = num(s.id);
   const parts = partConfig(sid).map((p) => ({
     part: p.part,
-    title: PART_TITLES[p.part],
+    title: p.title,
     visibility: p.visibility,
     instructions: p.instructions,
     questions: p.questions.map((q) => q.text),
@@ -24,7 +24,7 @@ export function projectorData(s: Row) {
       id: b.id,
       title: b.title,
       text: b.text,
-      questions: b.questions,
+      questions: b.questions.map((q) => q.text),
       diagram: b.attachment?.previewUrl ? { url: b.attachment.previewUrl, name: b.attachment.name } : null,
     })),
     timer: classTimerFor(sid, p.part),

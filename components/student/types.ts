@@ -1,5 +1,5 @@
 import type { TableData } from "@/components/ui";
-import type { DesignTagHint, InstructionBlock, InstructionFile } from "@/lib/constants";
+import type { DesignTagHint, GuidingQuestion, InstructionBlock, InstructionFile } from "@/lib/constants";
 
 export interface Entry {
   id: number;
@@ -29,8 +29,12 @@ export interface PartInfo {
   attachment?: InstructionFile | null;
   diagram?: InstructionFile | null;
   designTagHints?: DesignTagHint[];
-  questions?: { id: number; text: string }[];
+  questions?: (GuidingQuestion & { id: number })[];
   entryTags?: string[];
+  /** "individual": each student writes and sees only their own entries in this part. */
+  entryMode?: "group" | "individual";
+  /** True when the teacher has turned on the PDF-based hint helper for this part. */
+  hintChat?: boolean;
   submission?: Submission;
   individualSubmission?: Submission;
   entryCount?: number;
@@ -48,6 +52,8 @@ export interface StudentTimer {
   notStarted?: boolean;
   startedCount?: number;
   expiredCount?: number;
+  /** The teacher reopened this student's part after their time ran out. */
+  unlocked?: boolean;
 }
 export interface StateResp {
   unassigned?: boolean;

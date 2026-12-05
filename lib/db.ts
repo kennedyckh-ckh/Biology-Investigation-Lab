@@ -96,6 +96,8 @@ CREATE TABLE IF NOT EXISTS session_parts(
   instructions TEXT NOT NULL DEFAULT '',
   web_link TEXT NOT NULL DEFAULT '',
   visibility TEXT NOT NULL DEFAULT 'visible' CHECK(visibility IN ('hidden','visible','open')),
+  title TEXT NOT NULL DEFAULT '',
+  entry_mode TEXT NOT NULL DEFAULT 'group' CHECK(entry_mode IN ('group','individual')),
   PRIMARY KEY(session_id, part)
 );
 CREATE TABLE IF NOT EXISTS session_questions(
@@ -104,6 +106,17 @@ CREATE TABLE IF NOT EXISTS session_questions(
   part INTEGER NOT NULL,
   position INTEGER NOT NULL,
   text TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS part_chat(
+  session_id INTEGER NOT NULL,
+  part INTEGER NOT NULL CHECK(part IN (1,2,3)),
+  enabled INTEGER NOT NULL DEFAULT 0,
+  storage_name TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '',
+  size INTEGER NOT NULL DEFAULT 0,
+  excerpt TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY(session_id, part),
+  FOREIGN KEY(session_id, part) REFERENCES session_parts(session_id, part) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS session_entry_tags(
   session_id INTEGER PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
@@ -412,7 +425,18 @@ function migrate(db: DB) {
   const timerCols = new Set(db.prepare("PRAGMA table_info(part_timers)").all().map((c) => String(c.name)));
   if (!timerCols.has("mode")) db.exec("ALTER TABLE part_timers ADD COLUMN mode TEXT NOT NULL DEFAULT 'class'");
   if (!timerCols.has("duration_ms")) db.exec("ALTER TABLE part_timers ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0");
+  // A student-started timer can be reopened for one student (for example, they were disconnected when time ran out).
+  const studentTimerCols = new Set(db.prepare("PRAGMA table_info(student_timers)").all().map((c) => String(c.name)));
+  if (!studentTimerCols.has("unlocked_at")) db.exec("ALTER TABLE student_timers ADD COLUMN unlocked_at INTEGER");
   if (!aiCols.has("group_ids_json")) db.exec("ALTER TABLE ai_outputs ADD COLUMN group_ids_json TEXT");
+  // Teachers can rename each part and choose group or individual entries per part.
+  const partCols = new Set(db.prepare("PRAGMA table_info(session_parts)").all().map((c) => String(c.name)));
+  if (!partCols.has("title")) db.exec("ALTER TABLE session_parts ADD COLUMN title TEXT NOT NULL DEFAULT ''");
+  if (!partCols.has("entry_mode")) db.exec("ALTER TABLE session_parts ADD COLUMN entry_mode TEXT NOT NULL DEFAULT 'group'");
+  // Guiding questions can be open, multiple choice or True/False.
+  const qCols = new Set(db.prepare("PRAGMA table_info(session_questions)").all().map((c) => String(c.name)));
+  if (!qCols.has("qtype")) db.exec("ALTER TABLE session_questions ADD COLUMN qtype TEXT NOT NULL DEFAULT 'text'");
+  if (!qCols.has("options_json")) db.exec("ALTER TABLE session_questions ADD COLUMN options_json TEXT NOT NULL DEFAULT '[]'");
 }
 
 type G = typeof globalThis & { __db?: DB };

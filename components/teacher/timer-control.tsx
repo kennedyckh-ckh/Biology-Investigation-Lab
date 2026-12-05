@@ -45,6 +45,7 @@ export function TimerControl({ sessionId, part, timer, offset, disabled, onChang
           {timer.enforce ? "Writing opens when they start, and editing and submitting lock when their time is up." : "Countdown only. Students can keep working after zero."}
         </p>
         <p className="mt-1 text-xs font-semibold text-violet-900">{timer.startedCount ?? 0} started · {timer.expiredCount ?? 0} out of time</p>
+        <p className="mt-1 text-xs text-violet-900">Need to reopen one student? In <b>Group progress</b>, open that student’s <b>Individual</b> list and press <b>Allow to submit</b>.</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("POST", `${base}/extend`, { minutes: 5 }, "Added 5 minutes for every student")}>+5 min</button>
           <button className="btn-ghost btn-sm" disabled={busy || disabled} onClick={() => call("POST", `${base}/extend`, { minutes: 10 }, "Added 10 minutes for every student")}>+10 min</button>

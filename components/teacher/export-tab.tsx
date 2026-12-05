@@ -50,7 +50,7 @@ export function ExportTab({ session }: { session: SessionDetail }) {
           <div className="max-w-2xl">
             <h3 className="flex items-center gap-2 text-lg font-bold"><WorkspaceIcon name="share" /> Send students their work</h3>
             <p className="mt-1 text-sm text-slate-600">
-              Students can add an email address (optional) from their workspace. Download a student’s Excel file, then open an email draft to them and attach the file. Emails open in <b>your own email app</b>; this site does not send mail for you.
+              Where a student has an email address on file, download their Excel file, then open an email draft to them and attach the file. Emails open in <b>your own email app</b>; this site does not send mail for you.
             </p>
           </div>
           <div className="text-right text-sm">

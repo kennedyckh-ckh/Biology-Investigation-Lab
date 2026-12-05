@@ -3,13 +3,14 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { api, usePoll, fmtTime, ApiError } from "@/lib/client/api";
 import { EnlargeView, EntryBody, TagBadge, Modal, Spinner, ErrorBox, Empty, useToast, type TableData } from "@/components/ui";
 import { partIcon, WorkspaceHeading, WorkspaceIcon } from "@/components/workspace-icon";
-import type { DesignTagHint, InstructionFile } from "@/lib/constants";
+import type { DesignTagHint, GuidingQuestion, InstructionFile } from "@/lib/constants";
 import { RichText } from "@/components/rich-text";
 import { plainText } from "@/lib/text";
 import { useServerNow } from "@/lib/client/clock";
 import { sendActivity } from "@/lib/client/activity";
 import { TimerBanner } from "@/components/timer-banner";
 import { EntryEditor, draftStorage } from "./entry-editor";
+import { HintChat } from "./hint-chat";
 import type { Entry, PartInfo, SaveStatus, Submission } from "./types";
 
 interface EntriesResp {
@@ -19,15 +20,34 @@ interface EntriesResp {
   individualSubmission: Submission;
 }
 
-function GuidingQuestions({ qs, task = false }: { qs: string[]; task?: boolean }) {
+function QuestionChoices({ q }: { q: GuidingQuestion }) {
+  if (q.type === "tf") {
+    return <div className="mt-1.5 flex gap-2" aria-hidden="true">
+      {["True", "False"].map((label) => <span key={label} className="rounded-full border border-blue-300 bg-white px-3 py-0.5 text-xs font-semibold text-blue-900">{label}</span>)}
+    </div>;
+  }
+  if (q.type === "mc" && q.options?.length) {
+    return <ol className="mt-1.5 space-y-0.5 text-sm text-slate-700">
+      {q.options.map((opt, i) => (
+        <li key={i} className="flex gap-2"><span aria-hidden="true" className="font-bold text-blue-800">{String.fromCharCode(65 + i)}</span><span className="break-words">{opt}</span></li>
+      ))}
+    </ol>;
+  }
+  return null;
+}
+
+function GuidingQuestions({ qs, task = false }: { qs: (GuidingQuestion & { id?: number })[]; task?: boolean }) {
   if (!qs.length) return null;
   return (
     <div className={task ? "mt-3 border-l-2 border-blue-400 bg-white/75 px-3 py-2" : "mt-4 rounded-xl border border-blue-100 bg-blue-50 p-4"}>
       {task ? <h6 className="flex items-center gap-2 text-sm font-semibold text-blue-950"><WorkspaceIcon name="question" className="h-4 w-4 text-blue-700" />Guiding questions</h6>
         : <WorkspaceHeading as="h4" icon="question">Part-wide guiding questions</WorkspaceHeading>}
-      <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-sm text-blue-950">
+      <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm text-blue-950">
         {qs.map((q, i) => (
-          <li key={i} className="break-words">{q}</li>
+          <li key={q.id ?? i} className="break-words">
+            {q.text}
+            <QuestionChoices q={q} />
+          </li>
         ))}
       </ol>
     </div>
@@ -141,7 +161,7 @@ export function StudentPartInstructions({ info }: { info: PartInfo }) {
       </div>
     )}
     {!info.instructions && !info.instructionBlocks?.length && !info.attachment && !info.diagram && !info.webLink && !info.questions?.length && <p className="mt-2 text-sm text-slate-600">No instructions yet.</p>}
-    <GuidingQuestions qs={info.questions?.map((q) => q.text) ?? []} />
+    <GuidingQuestions qs={info.questions ?? []} />
     <p className="mt-3 text-[11px] text-slate-500">Copying is turned off for the task text. Answer in your own words.</p>
   </section>;
 }
@@ -152,7 +172,8 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
   const timer = info.timer ?? null;
   // A student-started timer that hasn't been started yet keeps writing closed when the teacher enforces the limit.
   const notStarted = !!timer?.notStarted;
-  const timeUp = !!timer && timer.enforce && (notStarted || clock >= timer.endsAt);
+  // A reopened student-started timer lets this student finish and submit even though their clock has run out.
+  const timeUp = !!timer && timer.enforce && !timer.unlocked && (notStarted || clock >= timer.endsAt);
   const [startBusy, setStartBusy] = useState(false);
   const [confirmStart, setConfirmStart] = useState(false);
   async function startTimer() {
@@ -180,9 +201,11 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
 
   const sub = data?.submission ?? info.submission ?? { status: "draft", revision: 0, submittedAt: null };
   const individual = data?.individualSubmission ?? info.individualSubmission;
-  const groupSubmitted = sub.status === "submitted";
+  const individualOnly = info.entryMode === "individual";
+  const groupSubmitted = !individualOnly && sub.status === "submitted";
   const ownSubmitted = individual?.status === "submitted";
   const readOnly = groupSubmitted || ownSubmitted || timeUp;
+  const canDownload = !!data?.entries.some((e) => e.mine);
 
   async function submitOwn() {
     setIndividualBusy(true);
@@ -328,13 +351,16 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
         </Modal>
       )}
 
-      {sub.status === "submitted" && (
+      {individualOnly && <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-violet-950" role="status">
+        <b>Individual part.</b> Only you can see and submit your entries here. Group entries and group submission are turned off for this part.
+      </div>}
+      {!individualOnly && sub.status === "submitted" && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900" role="status">
           <b>Submitted</b> by your group{sub.submittedAt ? ` on ${fmtTime(sub.submittedAt)}` : ""}
           {sub.revision > 1 ? ` (revision ${sub.revision})` : ""}. Entries are locked. If you need to change something, ask your teacher to unlock it.
         </div>
       )}
-      {sub.status === "revising" && (
+      {!individualOnly && sub.status === "revising" && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
           Your teacher has <b>reopened this part for revisions</b>. Make your changes, then submit again. Your earlier submission (revision {sub.revision}) is kept.
         </div>
@@ -345,7 +371,10 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
         </div>
       )}
 
-      <GroupEntryHeading info={info} />
+      {individualOnly
+        ? <div className="rounded-xl border border-blue-100 bg-white p-3"><WorkspaceHeading icon="entries">My entries</WorkspaceHeading></div>
+        : <GroupEntryHeading info={info} />}
+      {info.hintChat && !info.locked && <HintChat part={info.part} />}
       {!readOnly && (
         <p className="-mt-2 text-xs text-slate-600">
           Your work saves as you type, and <b>Save draft</b> on an entry saves it right away. Nothing is handed in until you press Submit. Your teacher can see when text is pasted into an entry and how it changed while you wrote.
@@ -389,7 +418,7 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
               + Add my entry
             </button>
           )}
-          {entryCount === 0 && <Empty>{notStarted && timer?.enforce ? "Start your timer to add your first entry." : "No entries yet. Add your first one, and your group will see it appear."}</Empty>}
+          {entryCount === 0 && <Empty>{notStarted && timer?.enforce ? "Start your timer to add your first entry." : individualOnly ? "No entries yet. Add your first one; only you and your teacher can see it." : "No entries yet. Add your first one, and your group will see it appear."}</Empty>}
         </>
       )}
 
@@ -403,10 +432,15 @@ export function PartView({ info, entryTags, studentId, active, onChanged, server
               Submit my work…
             </button>
           )}
-          {groupSubmitted ? <span className="badge bg-emerald-100 text-emerald-800">Group submitted</span> : (
+          {individualOnly ? null : groupSubmitted ? <span className="badge bg-emerald-100 text-emerald-800">Group submitted</span> : (
             <button className="btn-ghost" disabled={unsaved || !data || entryCount === 0 || timeUp} onClick={() => setShowSubmit(true)}>
               Submit as a group…
             </button>
+          )}
+          {canDownload && (
+            <a className="btn-ghost" href={`/api/student/download.docx?part=${info.part}`} download>
+              <WorkspaceIcon name="download" /> My work (Word)
+            </a>
           )}
         </div>
       </div>

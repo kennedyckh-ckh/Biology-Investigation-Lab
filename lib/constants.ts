@@ -16,7 +16,17 @@ export const TAGS = [
 export type Tag = (typeof TAGS)[number];
 export type PeerReaction = "like" | "heart";
 export interface InstructionFile { name: string; size: number; url: string; previewUrl: string | null }
-export interface InstructionBlock { id: string; title: string; text: string; webLink: string; questions: string[]; attachment?: InstructionFile | null; pdf?: InstructionFile | null }
+export type QuestionType = "text" | "mc" | "tf";
+
+/** A guiding question. "text" is the original free-text prompt; "mc" offers choices; "tf" is a True/False prompt. */
+export interface GuidingQuestion {
+  text: string;
+  type: QuestionType;
+  /** Choices for a multiple-choice question. Ignored for "text" and "tf". */
+  options?: string[];
+}
+
+export interface InstructionBlock { id: string; title: string; text: string; webLink: string; questions: GuidingQuestion[]; attachment?: InstructionFile | null; pdf?: InstructionFile | null }
 export interface DesignTagHint { tag: string; hint: string }
 export interface CritiquePrompt { key: string; label: string; enabled: boolean }
 
@@ -25,6 +35,38 @@ export const PART_TITLES: Record<number, string> = {
   2: "Part 2: Enacting the Investigation",
   3: "Part 3: Reflecting on the Investigation",
 };
+
+export const PART_SHORT_TITLES: Record<number, string> = {
+  1: "Designing the Investigation",
+  2: "Enacting the Investigation",
+  3: "Reflecting on the Investigation",
+};
+
+/** The title a part shows when the teacher has not renamed it. */
+export function partTitle(part: number, custom?: unknown): string {
+  const title = typeof custom === "string" ? custom.trim() : "";
+  return title || PART_TITLES[part] || `Part ${part}`;
+}
+
+export const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
+  { value: "text", label: "Open question" },
+  { value: "mc", label: "Multiple choice" },
+  { value: "tf", label: "True / False" },
+];
+
+export const MAX_QUESTION_OPTIONS = 8;
+export const OPTION_MAX = 200;
+
+/** Accepts questions stored by earlier versions (plain strings) and normalises them. */
+export function normaliseQuestion(raw: unknown): GuidingQuestion {
+  if (typeof raw === "string") return { text: raw, type: "text" };
+  const q = (raw ?? {}) as { text?: unknown; type?: unknown; options?: unknown };
+  const type: QuestionType = q.type === "mc" ? "mc" : q.type === "tf" ? "tf" : "text";
+  const options = type === "mc" && Array.isArray(q.options)
+    ? q.options.map((o) => String(o)).filter((o) => o.trim()).slice(0, MAX_QUESTION_OPTIONS)
+    : [];
+  return { text: String(q.text ?? ""), type, ...(type === "mc" ? { options } : {}) };
+}
 
 export const DEFAULT_CRITIQUE_PROMPTS = [
   { key: "alt_explanation", label: "Propose an alternative explanation", enabled: true },
@@ -57,7 +99,10 @@ export const LIMITS = {
   instructionTitleMax: 120,
   instructionTextMax: 5000,
   guidingQuestionMax: 500,
+  questionOptionCount: MAX_QUESTION_OPTIONS,
   taskQuestionCount: 20,
+  chatMessageMax: 600,
+  chatPerMinute: 10,
   entryTagMax: 60,
   entryTagCount: 30,
   designHintMax: 500,

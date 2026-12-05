@@ -35,10 +35,12 @@ export default function StudentPreviewPage({ params }: { params: Promise<{ id: s
       {error && <ErrorBox message="Could not refresh this preview." onRetry={refresh} />}
       {part && <StudentPartInstructions key={part.part} info={part} />}
       {part && !part.locked && <>
-        <GroupEntryHeading key={part.part} info={part} />
+        {part.entryMode === "individual"
+          ? <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-violet-950"><b>Individual entries.</b> Students see and submit only their own work in this part.</div>
+          : <GroupEntryHeading key={part.part} info={part} />}
         <section className="rounded-xl border border-slate-200 bg-white p-4">
           <h3 className="mb-1 text-sm font-semibold text-blue-950">Entry tags available to students</h3>
-          <p className="text-sm text-slate-600">Group entries, drafting and submissions aren’t shown in this preview.</p>
+          <p className="text-sm text-slate-600">{part.entryMode === "individual" ? "Individual" : "Group"} entries, drafting and submissions aren’t shown in this preview.</p>
           <ul className="mt-3 flex flex-wrap gap-2">{(part.entryTags ?? data.entryTags).map((tag) => <li key={tag} className="badge bg-blue-50 text-blue-900">{tag}</li>)}</ul>
         </section>
       </>}

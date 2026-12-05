@@ -4,7 +4,7 @@ import { requireEducator } from "../authz";
 import { hashPassword } from "../auth";
 import { isDemoPassword } from "../seed";
 import { deleteDesignSession, ensureDesignSession, partConfig, setQuestions } from "../sessions";
-import { LIMITS } from "../constants";
+import { LIMITS, normaliseQuestion } from "../constants";
 
 function ownTemplate(ctx: Parameters<typeof requireEducator>[0], rawId: string | number) {
   const u = requireEducator(ctx);
@@ -103,7 +103,10 @@ route("PUT", "/educator/templates/:id", (ctx) => {
   const updates = (parts as { part: number; instructions?: string; webLink?: string; questions?: unknown[] }[]).map((p) => {
     const part = int(p.part, "part");
     if (part < 1 || part > 3) throw bad("Invalid part");
-    const qs = (Array.isArray(p.questions) ? p.questions : []).map((q) => str(q, LIMITS.guidingQuestionMax, "Guiding question", { optional: true })).filter(Boolean).slice(0, 20);
+    const qs = (Array.isArray(p.questions) ? p.questions : [])
+      .map((q) => normaliseQuestion(q))
+      .filter((q) => q.text)
+      .slice(0, 20);
     return { part, instructions: str(p.instructions, LIMITS.instructionTextMax, "Instructions", { optional: true }), link: safeLink(p.webLink), qs };
   });
   tx(() => {

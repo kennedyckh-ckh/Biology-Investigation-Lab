@@ -1,0 +1,114 @@
+import zlib from "node:zlib";
+import { DatabaseSync } from "node:sqlite";
+const BASE = process.env.BASE || "http://localhost:3100";
+const HINT_PDF = Buffer.from("JVBERi0xLjMKJZOMi54gUmVwb3J0TGFiIEdlbmVyYXRlZCBQREYgZG9jdW1lbnQgKG9wZW5zb3VyY2UpCjEgMCBvYmoKPDwKL0YxIDIgMCBSIC9GMiAzIDAgUgo+PgplbmRvYmoKMiAwIG9iago8PAovQmFzZUZvbnQgL0hlbHZldGljYSAvRW5jb2RpbmcgL1dpbkFuc2lFbmNvZGluZyAvTmFtZSAvRjEgL1N1YnR5cGUgL1R5cGUxIC9UeXBlIC9Gb250Cj4+CmVuZG9iagozIDAgb2JqCjw8Ci9CYXNlRm9udCAvSGVsdmV0aWNhLUJvbGQgL0VuY29kaW5nIC9XaW5BbnNpRW5jb2RpbmcgL05hbWUgL0YyIC9TdWJ0eXBlIC9UeXBlMSAvVHlwZSAvRm9udAo+PgplbmRvYmoKNCAwIG9iago8PAovQ29udGVudHMgOCAwIFIgL01lZGlhQm94IFsgMCAwIDU5NS4yNzU2IDg0MS44ODk4IF0gL1BhcmVudCA3IDAgUiAvUmVzb3VyY2VzIDw8Ci9Gb250IDEgMCBSIC9Qcm9jU2V0IFsgL1BERiAvVGV4dCAvSW1hZ2VCIC9JbWFnZUMgL0ltYWdlSSBdCj4+IC9Sb3RhdGUgMCAvVHJhbnMgPDwKCj4+IAogIC9UeXBlIC9QYWdlCj4+CmVuZG9iago1IDAgb2JqCjw8Ci9QYWdlTW9kZSAvVXNlTm9uZSAvUGFnZXMgNyAwIFIgL1R5cGUgL0NhdGFsb2cKPj4KZW5kb2JqCjYgMCBvYmoKPDwKL0F1dGhvciAoYW5vbnltb3VzKSAvQ3JlYXRpb25EYXRlIChEOjIwMjYxMjA1MDI1OTU1KzAwJzAwJykgL0NyZWF0b3IgKGFub255bW91cykgL0tleXdvcmRzICgpIC9Nb2REYXRlIChEOjIwMjYxMjA1MDI1OTU1KzAwJzAwJykgL1Byb2R1Y2VyIChSZXBvcnRMYWIgUERGIExpYnJhcnkgLSBcKG9wZW5zb3VyY2VcKSkgCiAgL1N1YmplY3QgKHVuc3BlY2lmaWVkKSAvVGl0bGUgKHVudGl0bGVkKSAvVHJhcHBlZCAvRmFsc2UKPj4KZW5kb2JqCjcgMCBvYmoKPDwKL0NvdW50IDEgL0tpZHMgWyA0IDAgUiBdIC9UeXBlIC9QYWdlcwo+PgplbmRvYmoKOCAwIG9iago8PAovRmlsdGVyIFsgL0FTQ0lJODVEZWNvZGUgL0ZsYXRlRGVjb2RlIF0gL0xlbmd0aCAzNjYKPj4Kc3RyZWFtCkdhczMwXytxajQmLWgmUzpbb09XQk9yXENQYWBkYicsLUFZJGNkKiVZaElvTUcuJl4wXWtgTyYmZ145RzBcY1RhYlolc2UqbXBSaSMlZUxXTnJnTVs+WE9JRSZgYTw4RW1XQklMbnEvTjsxLEknSTcsai8zImFQS1AibSxXL3RQZCltIy1rb0tmKVxdXClkJEk0NTwoUm1jUkIoR0thRk9RQyFdKk9CMlxKRG5NLkw0Xy9HaUdJQm83PmJTSGRHUkZJOkJQXmdlSm1EbGVIc2gqQSpwaEZbXWslckgkM1AlYUtoRC1HTikmLWtFQ2k0WmNhOUYoX0k8QG5scFNVaD4tQ2gobkBbVCpcXWpVIjElWEByNycyaTsnPCRrbGJAbCMtOW88XlZYLktcVjoyKW9QTjcqbmlqXmxdcUIyJjIuQF5hVkY6OjRNLypMVGQtQyg/YShnYmkjdGddXWdlXk1pZ1slKSliZD8pYih+PmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDkKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDYxIDAwMDAwIG4gCjAwMDAwMDAxMDIgMDAwMDAgbiAKMDAwMDAwMDIwOSAwMDAwMCBuIAowMDAwMDAwMzIxIDAwMDAwIG4gCjAwMDAwMDA1MjQgMDAwMDAgbiAKMDAwMDAwMDU5MiAwMDAwMCBuIAowMDAwMDAwODUzIDAwMDAwIG4gCjAwMDAwMDA5MTIgMDAwMDAgbiAKdHJhaWxlcgo8PAovSUQgCls8YTE2N2JlYmE5MjNkNzFmOTU1MGM0OTU3NTcxMTBjMGQ+PGExNjdiZWJhOTIzZDcxZjk1NTBjNDk1NzU3MTEwYzBkPl0KJSBSZXBvcnRMYWIgZ2VuZXJhdGVkIFBERiBkb2N1bWVudCAtLSBkaWdlc3QgKG9wZW5zb3VyY2UpCgovSW5mbyA2IDAgUgovUm9vdCA1IDAgUgovU2l6ZSA5Cj4+CnN0YXJ0eHJlZgoxMzY4CiUlRU9GCg==", "base64");
+let pass = 0; const fails = [];
+const ok = (label, cond, extra="") => { if (cond) { pass++; console.log("  ok  ", label); } else { fails.push(label); console.log("  FAIL", label, extra); } };
+function actor(){ return { cookies:{} }; }
+async function api(who, method, path, body, raw) {
+  const headers = { Cookie: Object.entries(who.cookies).map(([k,v])=>`${k}=${v}`).join("; ") };
+  if (method !== "GET") headers["Content-Type"] = raw ? "application/octet-stream" : "application/json";
+  const res = await fetch(BASE + "/api" + path, { method, headers, body: method === "GET" ? undefined : (raw ?? JSON.stringify(body ?? {})), redirect: "manual" });
+  for (const c of res.headers.getSetCookie?.() ?? []) { const [kv]=c.split(";"); const i=kv.indexOf("="); const k=kv.slice(0,i); const v=decodeURIComponent(kv.slice(i+1)); if (/Max-Age=0/.test(c)||v==="") delete who.cookies[k]; else who.cookies[k]=v; }
+  const buf = Buffer.from(await res.arrayBuffer());
+  let json=null; try { json=JSON.parse(buf.toString()); } catch {}
+  return { status: res.status, json, buf, text: buf.toString(), headers: res.headers };
+}
+function unzip(buf) {
+  const files = {};
+  let i = 0;
+  while (i < buf.length - 4) {
+    if (buf.readUInt32LE(i) !== 0x04034b50) { i++; continue; }
+    const method = buf.readUInt16LE(i+8), size = buf.readUInt32LE(i+18), nameLen = buf.readUInt16LE(i+26), extra = buf.readUInt16LE(i+28);
+    const name = buf.toString("utf8", i+30, i+30+nameLen);
+    const data = buf.subarray(i+30+nameLen+extra, i+30+nameLen+extra+size);
+    files[name] = method === 8 ? zlib.inflateRawSync(data) : data;
+    i += 30 + nameLen + extra + size;
+  }
+  return files;
+}
+const t = actor(); const s = actor(); const s2 = actor();
+const login = await api(t,"POST","/auth/login",{email:"teacher1@school.test",password:"Teacher1!demo"});
+ok("teacher login", login.status===200);
+const created = await api(t,"POST","/teacher/sessions",{title:"Custom parts test"});
+const sid = created.json.id;
+const detail = (await api(t,"GET",`/teacher/sessions/${sid}`)).json;
+ok("new part has default title", detail.parts[0].title === "Part 1: Designing the Investigation");
+ok("new part defaults to group entries", detail.parts[0].entryMode === "group");
+const save = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{
+  title:"Team Design Lab", entryMode:"individual", instructions:"Design it.",
+  questions:[{text:"Which one is the control variable?",type:"mc",options:["Water volume","Towel type","Time"]},{text:"A control variable is kept the same.",type:"tf"}],
+  instructionBlocks:[{title:"Plan",text:"Write your plan.",webLink:"",questions:[{text:"What will you change?",type:"mc",options:["Towel","Water"]}]}]
+});
+ok("part customisation saves", save.status===200);
+const d2 = save.json.parts[0];
+ok("custom part title returned", d2.title === "Team Design Lab");
+ok("individual mode returned", d2.entryMode === "individual");
+ok("MC question keeps options", d2.questions[0].type==="mc" && d2.questions[0].options.length===3);
+ok("TF question kept", d2.questions[1].type==="tf");
+const bad = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{title:"x",instructions:"",webLink:"",questions:[{text:"Bad",type:"mc",options:["one"]}],instructionBlocks:[]});
+ok("MC needs two choices", bad.status===400);
+
+const code = (await api(t,"GET",`/teacher/sessions/${sid}`)).json.joinCode;
+const gid = (await api(t,"GET",`/teacher/sessions/${sid}`)).json.groups[0].id;
+const j1 = await api(s,"POST","/student/join",{code,name:"Ann",class:"8A",classNo:"1",groupId:gid});
+ok("student joins", j1.status===200);
+const j2 = await api(s2,"POST","/student/join",{code,name:"Ben",class:"8A",classNo:"2",groupId:gid});
+ok("second student joins", j2.status===200);
+const state = (await api(s,"GET","/student/state")).json;
+ok("student sees custom title", state.parts[0].title==="Team Design Lab");
+ok("student sees individual mode", state.parts[0].entryMode==="individual");
+ok("student sees question formats", state.parts[0].questions[0].type==="mc");
+await api(s,"POST","/student/entries",{part:1,tag:"Aim",body:"Ann's private aim"});
+await api(s2,"POST","/student/entries",{part:1,tag:"Aim",body:"Ben's private aim"});
+const annEntries = (await api(s,"GET","/student/entries?part=1")).json;
+ok("individual mode hides teammates' entries", annEntries.entries.length===1 && annEntries.entries[0].body.includes("Ann"));
+ok("individual mode says so", annEntries.entryMode==="individual");
+const groupSubmit = await api(s,"POST","/student/submit",{part:1,confirm:true});
+ok("group submission blocked in individual mode", groupSubmit.status===400);
+
+const dl = await api(s,"GET","/student/download.docx?part=1");
+ok("Word download succeeds", dl.status===200 && dl.headers.get("content-type").includes("wordprocessingml"));
+const files = unzip(dl.buf);
+ok("Word package is valid", !!files["word/document.xml"] && !!files["[Content_Types].xml"]);
+const doc = files["word/document.xml"].toString();
+ok("Word document contains the student's work", doc.includes("Ann&apos;s private aim") || doc.includes("Ann's private aim"));
+ok("Word document has a title", doc.includes("Custom parts test"));
+
+// Hint chatbot
+const pdf = HINT_PDF;
+const up = await fetch(`${BASE}/api/teacher/sessions/${sid}/parts/1/chat`,{method:"PUT",headers:{Cookie:Object.entries(t.cookies).map(([k,v])=>`${k}=${v}`).join("; "),"Content-Type":"application/octet-stream","X-Instruction-Filename":encodeURIComponent("answer-key.pdf")},body:pdf});
+const upj = await up.json();
+ok("hint PDF uploads and turns on", up.status===200 && upj.chat.enabled===true);
+ok("student sees the hint helper flag", (await api(s,"GET","/student/state")).json.parts[0].hintChat===true);
+const hint = await api(s,"POST","/student/parts/1/hint",{message:"What is the independent variable and what should stay the same?"});
+ok("hint helper replies", hint.status===200 && hint.json.reply.length>20);
+ok("hint never gives the answer", !/type of paper towel|mass of water absorbed|absorbs the most/i.test(hint.json.reply), hint.json.reply);
+console.log("   reply:", hint.json.reply.replace(/\n/g," | "));
+
+// Student-started timer + teacher unlock
+const timer = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1/timer`,{minutes:10,enforce:true,mode:"student"});
+ok("student-started timer is set", timer.status===200 && timer.json.timer.mode==="student");
+const start = await api(s,"POST","/student/timer/start",{part:1});
+ok("student starts their timer", start.status===200 && !start.json.timer.notStarted);
+const status = (await api(t,"GET",`/teacher/sessions/${sid}/status`)).json;
+const member = status.groups.flatMap(g=>g.members).find(m=>m.name==="Ann");
+ok("teacher sees the student's timer", !!member && !!member.timers?.find((x) => x.part === 1)?.startedAt);
+// Move this student's start time into the past to simulate the timer running out.
+const dbPath = `${process.env.DATA_DIR || "./data"}/app.db`;
+const db = new DatabaseSync(dbPath);
+db.exec(`UPDATE student_timers SET started_at = started_at - 20*60*1000 WHERE session_id=${sid} AND part=1`);
+db.close();
+const submitBlocked = await api(s,"POST","/student/submit-individual",{part:1,confirm:true});
+ok("time-up blocks submission", submitBlocked.status===403 && submitBlocked.json.error==="time_up");
+const unlock = await api(t,"PUT",`/teacher/sessions/${sid}/students/${member.id}/parts/1/timer-unlock`,{unlocked:true});
+ok("teacher unlocks the student", unlock.status===200 && unlock.json.timer.unlocked===true);
+const submitOk = await api(s,"POST","/student/submit-individual",{part:1,confirm:true});
+ok("student can submit after unlock", submitOk.status===200 && submitOk.json.individualSubmission.status==="submitted");
+const after = (await api(s,"GET","/student/state")).json.parts[0].timer;
+ok("student sees the reopen", after.unlocked===true);
+const relock = await api(t,"PUT",`/teacher/sessions/${sid}/students/${member.id}/parts/1/timer-unlock`,{unlocked:false});
+ok("teacher can lock again", relock.status===200 && relock.json.timer.unlocked===false);
+
+console.log(`\n${pass} passed, ${fails.length} failed`);
+if (fails.length) { console.log(fails); process.exit(1); }

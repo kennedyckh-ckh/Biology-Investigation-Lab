@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/client/api";
 import { EnlargeView, Field, useToast } from "@/components/ui";
-import { LIMITS, PART_TITLES, TAGS, type InstructionFile } from "@/lib/constants";
+import { LIMITS, PART_TITLES, QUESTION_TYPES, TAGS, type GuidingQuestion, type InstructionFile, type QuestionType } from "@/lib/constants";
 import { partIcon, WorkspaceHeading, WorkspaceIcon } from "@/components/workspace-icon";
 import { RichTextArea } from "@/components/rich-text";
 import type { SessionDetail, PartCfg } from "./types";
@@ -307,20 +307,24 @@ function formatBytes(n: number) {
 
 function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sessionId: number; cfg: PartCfg; onSaved: () => void; disabled: boolean; stageSettings: ReactNode }) {
   const toast = useToast();
+  const [title, setTitle] = useState(cfg.title.replace(/^Part \d+:\s*/, ""));
+  const [entryMode, setEntryMode] = useState<"group" | "individual">(cfg.entryMode);
   const [instructions, setInstructions] = useState(cfg.instructions);
   const [blocks, setBlocks] = useState(cfg.instructionBlocks);
   const [link, setLink] = useState(cfg.webLink);
-  const [qs, setQs] = useState<string[]>(cfg.questions.map((q) => q.text));
+  const [qs, setQs] = useState<GuidingQuestion[]>(cfg.questions.map((q) => ({ text: q.text, type: q.type, options: q.options })));
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const preSaveCfg = useRef<PartCfg | null>(null);
   useEffect(() => {
     if (!dirty && cfg !== preSaveCfg.current) {
       preSaveCfg.current = null;
+      setTitle(cfg.title.replace(/^Part \d+:\s*/, ""));
+      setEntryMode(cfg.entryMode);
       setInstructions(cfg.instructions);
       setBlocks(cfg.instructionBlocks);
       setLink(cfg.webLink);
-      setQs(cfg.questions.map((q) => q.text));
+      setQs(cfg.questions.map((q) => ({ text: q.text, type: q.type, options: q.options })));
     }
   }, [cfg, dirty]);
   const touch = <T,>(set: (v: T) => void) => (v: T) => {
@@ -330,13 +334,19 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
   async function save(forUpload = false) {
     setBusy(true);
     try {
-      const result = await api<{ parts: PartCfg[] }>("PUT", `/teacher/sessions/${sessionId}/parts/${cfg.part}`, { instructions, instructionBlocks: blocks.map(({ id, title, text, webLink, questions }) => ({ id, title, text, webLink, questions: questions.filter((q) => q.trim()) })), webLink: link, questions: qs.filter((q) => q.trim()) });
+      const result = await api<{ parts: PartCfg[] }>("PUT", `/teacher/sessions/${sessionId}/parts/${cfg.part}`, {
+        title: title.trim(), entryMode, instructions,
+        instructionBlocks: blocks.map(({ id, title, text, webLink, questions }) => ({ id, title, text, webLink, questions: questions.filter((q) => q.text.trim()) })),
+        webLink: link, questions: qs.filter((q) => q.text.trim()),
+      });
       const saved = result.parts.find((p) => p.part === cfg.part)!;
       preSaveCfg.current = cfg;
+      setTitle(saved.title.replace(/^Part \d+:\s*/, ""));
+      setEntryMode(saved.entryMode);
       setInstructions(saved.instructions);
       setBlocks(saved.instructionBlocks);
       setLink(saved.webLink);
-      setQs(saved.questions.map((q) => q.text));
+      setQs(saved.questions.map((q) => ({ text: q.text, type: q.type, options: q.options })));
       setDirty(false);
       if (!forUpload) toast(`Part ${cfg.part} saved`);
       await onSaved();
@@ -351,10 +361,22 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
   return (
     <section className="card space-y-4">
       <div className="flex items-center justify-between">
-        <WorkspaceHeading icon={partIcon(cfg.part)}>{PART_TITLES[cfg.part]}</WorkspaceHeading>
+        <WorkspaceHeading icon={partIcon(cfg.part)}>Part {cfg.part}: {title.trim() || PART_TITLES[cfg.part].replace(/^Part \d+:\s*/, "")}</WorkspaceHeading>
         {dirty && <span className="badge bg-amber-100 text-amber-800">Unsaved changes</span>}
       </div>
       {stageSettings}
+      <div className="grid gap-3 rounded-xl border border-blue-100 bg-white p-3 sm:grid-cols-2">
+        <Field label="Part name" hint={`Students see this instead of the default “${PART_TITLES[cfg.part]}”. Leave it blank to use the default.`}>
+          <input className="input" value={title} onChange={(e) => touch(setTitle)(e.target.value)} disabled={disabled || busy} maxLength={120} placeholder={PART_TITLES[cfg.part].replace(/^Part \d+:\s*/, "")} />
+        </Field>
+        <Field label="Who writes the entries?" hint="Individual: each student sees and submits only their own work; group entries and group submission are turned off for this part.">
+          <select className="input" value={entryMode} onChange={(e) => touch(setEntryMode)(e.target.value === "individual" ? "individual" : "group")} disabled={disabled || busy}>
+            <option value="group">Group entries (shared with the group)</option>
+            <option value="individual">Individual entries (private to each student)</option>
+          </select>
+        </Field>
+      </div>
+      <HintChatSetup sessionId={sessionId} part={cfg.part} chat={cfg.chat} onSaved={onSaved} disabled={disabled || busy} />
       <Field label="Part overview" hint="Optional. Students see this before the numbered tasks. Select text, then use the toolbar to format it.">
         <RichTextArea label={`Part ${cfg.part} overview`} value={instructions} onChange={touch(setInstructions)} disabled={disabled || busy} maxLength={LIMITS.instructionTextMax} minHeight="min-h-[110px]" />
       </Field>
@@ -430,8 +452,109 @@ function PartEditor({ sessionId, cfg, onSaved, disabled, stageSettings }: { sess
   );
 }
 
+function HintChatSetup({ sessionId, part, chat, onSaved, disabled }: { sessionId: number; part: number; chat: PartCfg["chat"]; onSaved: () => void; disabled: boolean }) {
+  const toast = useToast();
+  const [file, setFile] = useState<File | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [state, setState] = useState(chat);
+  const [error, setError] = useState("");
+  const [inputVersion, setInputVersion] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setState(chat); }, [chat]);
+  const base = `/teacher/sessions/${sessionId}/parts/${part}/chat`;
+
+  async function upload() {
+    if (!file) return;
+    setError("");
+    setProgress(0);
+    const request = new XMLHttpRequest();
+    request.open("PUT", `/api${base}`);
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.setRequestHeader("X-Instruction-Filename", encodeURIComponent(file.name));
+    request.upload.onprogress = (e) => { if (e.lengthComputable) setProgress(Math.min(100, Math.round((e.loaded / e.total) * 100))); };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) {
+        try { setState(JSON.parse(request.responseText).chat); } catch { /* ignore */ }
+        setFile(null);
+        setInputVersion((n) => n + 1);
+        toast(`Part ${part} hint helper is on`);
+        onSaved();
+      } else {
+        let message = `Upload failed (${request.status}).`;
+        try { message = JSON.parse(request.responseText).message || message; } catch { /* gateway */ }
+        setError(message);
+      }
+      setProgress(null);
+    };
+    request.onerror = () => { setError("The upload did not finish. Check your connection and try again."); setProgress(null); };
+    request.send(file);
+  }
+
+  async function setEnabled(enabled: boolean) {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await api<{ chat: PartCfg["chat"] }>("PATCH", base, { enabled });
+      setState(r.chat);
+      toast(enabled ? `Part ${part} hint helper is on` : `Part ${part} hint helper is off`);
+      onSaved();
+    } catch (e) { setError((e as ApiError).message); }
+    finally { setBusy(false); }
+  }
+
+  async function remove() {
+    if (!confirm("Remove the hint helper's PDF and turn it off for this part?")) return;
+    setBusy(true);
+    setError("");
+    try {
+      await api("DELETE", base);
+      setState({ enabled: false, name: "", size: 0 });
+      toast("Hint helper removed");
+      onSaved();
+    } catch (e) { setError((e as ApiError).message); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <details className="rounded-xl border border-violet-200 bg-violet-50/60 p-3 sm:p-4" open={state.enabled || undefined}>
+      <summary className="cursor-pointer text-sm font-semibold text-violet-950">
+        <span className="ml-1 inline-flex items-center gap-2 align-middle"><WorkspaceIcon name="spark" />Hint chatbot for Part {part} (optional)</span>
+      </summary>
+      <div className="mt-3 space-y-3">
+        <p className="text-xs leading-relaxed text-slate-600">
+          Upload a PDF with the answers or your own notes. When a student asks for help, the helper finds the relevant part of the PDF and replies with a question that nudges them towards it. <b>It never gives, quotes or paraphrases the answer</b>, and students never see the PDF itself. It works without any AI key.
+        </p>
+        {state.name ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-violet-200 bg-white p-2.5 text-sm">
+            <span className="min-w-0 break-all font-medium text-slate-800">{state.name}</span>
+            <span className="text-xs text-slate-500">{formatBytes(state.size)}</span>
+            <span className={`badge ${state.enabled ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{state.enabled ? "On for students" : "Off"}</span>
+            <button type="button" className="btn-ghost btn-sm" disabled={disabled || busy} onClick={() => setEnabled(!state.enabled)}>{state.enabled ? "Turn off" : "Turn on"}</button>
+            <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={disabled || busy} onClick={remove}>Remove</button>
+          </div>
+        ) : <p className="text-sm text-slate-600">No PDF uploaded for this part yet.</p>}
+        <div className="flex flex-wrap items-center gap-2">
+          <input key={inputVersion} type="file" accept="application/pdf,.pdf" aria-label={`Choose a hint PDF for Part ${part}`} className="input min-w-0 max-w-sm"
+            disabled={disabled || progress !== null}
+            onChange={(e) => {
+              const selected = e.target.files?.[0] ?? null;
+              const notPdf = selected && !/\.pdf$/i.test(selected.name) && selected.type !== "application/pdf";
+              setFile(!selected || notPdf ? null : selected);
+              setError(notPdf ? "Choose a PDF file." : "");
+            }} />
+          <button type="button" className="btn-ghost btn-sm" disabled={!file || disabled || progress !== null} onClick={upload}>
+            <WorkspaceIcon name="upload" />{state.name ? "Replace PDF" : "Upload PDF"}
+          </button>
+        </div>
+        {progress !== null && <div role="status" className="text-sm">Uploading: {progress}%<progress aria-label="Hint PDF upload progress" className="ml-2 align-middle" value={progress} max={100} /></div>}
+        {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+      </div>
+    </details>
+  );
+}
+
 function QuestionList({ questions, onChange, disabled, taskNumber }: {
-  questions: string[]; onChange: (questions: string[]) => void; disabled: boolean; taskNumber?: number;
+  questions: GuidingQuestion[]; onChange: (questions: GuidingQuestion[]) => void; disabled: boolean; taskNumber?: number;
 }) {
   const scope = taskNumber === undefined ? "Part-wide" : `Task ${taskNumber}`;
   const lastInput = useRef<HTMLInputElement>(null);
@@ -448,24 +571,55 @@ function QuestionList({ questions, onChange, disabled, taskNumber }: {
     [next[i], next[j]] = [next[j], next[i]];
     onChange(next);
   }
+  function update(i: number, patch: Partial<GuidingQuestion>) {
+    onChange(questions.map((q, j) => j === i ? { ...q, ...patch } : q));
+  }
+  function changeType(i: number, type: QuestionType) {
+    const q = questions[i];
+    update(i, { type, options: type === "mc" ? (q.options && q.options.length >= 2 ? q.options : ["", ""]) : undefined });
+  }
   return <fieldset className="min-w-0">
     <legend className="label">{taskNumber === undefined ? "Part-wide guiding questions" : "Guiding questions for this task"}</legend>
     <ol className="space-y-2">
       {questions.map((q, i) => (
-        <li key={i} className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
-          <span aria-hidden="true" className="w-4 shrink-0 text-center text-xs font-semibold text-slate-600">{i + 1}</span>
-          <input ref={i === questions.length - 1 ? lastInput : undefined} className="input min-w-0 basis-[calc(100%_-_1.5rem)] sm:basis-auto" value={q} onChange={(e) => onChange(questions.map((x, j) => j === i ? e.target.value : x))} disabled={disabled} maxLength={LIMITS.guidingQuestionMax} aria-label={`${scope} guiding question ${i + 1}`} />
-          <div className="ml-5 flex shrink-0 gap-1 sm:ml-0">
-            <button type="button" className="btn-ghost btn-sm" disabled={disabled || i === 0} aria-label={`${scope}: move question ${i + 1} up`} onClick={() => move(i, -1)}>↑</button>
-            <button type="button" className="btn-ghost btn-sm" disabled={disabled || i === questions.length - 1} aria-label={`${scope}: move question ${i + 1} down`} onClick={() => move(i, 1)}>↓</button>
-            <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={disabled} aria-label={`${scope}: remove question ${i + 1}`} onClick={() => onChange(questions.filter((_, j) => j !== i))}>✕</button>
+        <li key={i} className="rounded-lg border border-slate-200 p-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap">
+            <span aria-hidden="true" className="w-4 shrink-0 text-center text-xs font-semibold text-slate-600">{i + 1}</span>
+            <input ref={i === questions.length - 1 ? lastInput : undefined} className="input min-w-0 basis-[calc(100%_-_1.5rem)] sm:basis-auto" value={q.text}
+              onChange={(e) => update(i, { text: e.target.value })} disabled={disabled} maxLength={LIMITS.guidingQuestionMax}
+              aria-label={`${scope} guiding question ${i + 1}`} placeholder={q.type === "tf" ? "e.g. A control variable is kept the same." : "Write the question or statement"} />
+            <select className="input w-auto shrink-0" value={q.type} disabled={disabled} aria-label={`${scope} question ${i + 1} format`} onChange={(e) => changeType(i, e.target.value as QuestionType)}>
+              {QUESTION_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+            <div className="ml-5 flex shrink-0 gap-1 sm:ml-0">
+              <button type="button" className="btn-ghost btn-sm" disabled={disabled || i === 0} aria-label={`${scope}: move question ${i + 1} up`} onClick={() => move(i, -1)}>↑</button>
+              <button type="button" className="btn-ghost btn-sm" disabled={disabled || i === questions.length - 1} aria-label={`${scope}: move question ${i + 1} down`} onClick={() => move(i, 1)}>↓</button>
+              <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={disabled} aria-label={`${scope}: remove question ${i + 1}`} onClick={() => onChange(questions.filter((_, j) => j !== i))}>✕</button>
+            </div>
           </div>
+          {q.type === "mc" && (
+            <div className="mt-2 space-y-1.5 pl-5">
+              <p className="text-xs font-semibold text-slate-600">Choices (2–{LIMITS.questionOptionCount})</p>
+              {(q.options ?? []).map((opt, oi) => (
+                <div key={oi} className="flex items-center gap-1.5">
+                  <span className="w-5 shrink-0 text-xs font-bold text-blue-800">{String.fromCharCode(65 + oi)}</span>
+                  <input className="input min-h-9 min-w-0 flex-1" value={opt} maxLength={200} disabled={disabled} aria-label={`${scope} question ${i + 1} choice ${oi + 1}`}
+                    onChange={(e) => update(i, { options: (q.options ?? []).map((o, j) => j === oi ? e.target.value : o) })} />
+                  <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={disabled || (q.options?.length ?? 0) <= 2} aria-label={`Remove choice ${oi + 1}`}
+                    onClick={() => update(i, { options: (q.options ?? []).filter((_, j) => j !== oi) })}>✕</button>
+                </div>
+              ))}
+              <button type="button" className="btn-ghost btn-sm" disabled={disabled || (q.options?.length ?? 0) >= LIMITS.questionOptionCount}
+                onClick={() => update(i, { options: [...(q.options ?? []), ""] })}>+ Add choice</button>
+            </div>
+          )}
+          {q.type === "tf" && <p className="mt-1.5 pl-5 text-xs text-slate-600">Students will see this statement with <b>True</b> and <b>False</b> choices.</p>}
         </li>
       ))}
     </ol>
     <button type="button" className="btn-ghost btn-sm mt-2" disabled={disabled || questions.length >= LIMITS.taskQuestionCount} onClick={() => {
       focusAddedQuestion.current = true;
-      onChange([...questions, ""]);
+      onChange([...questions, { text: "", type: "text" }]);
     }}>{taskNumber === undefined ? "+ Add part-wide question" : "+ Add guiding question"}</button>
   </fieldset>;
 }
