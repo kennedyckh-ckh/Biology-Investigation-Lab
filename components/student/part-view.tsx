@@ -50,9 +50,9 @@ function AnswerFeedback({ answer }: { answer?: { correct: boolean | null } }) {
   return <span className="badge bg-slate-100 text-slate-600" role="status">Saved</span>;
 }
 
-function QuestionPhoto({ qkey, qa, answer, value }: {
+function QuestionPhoto({ qkey, qa, answer, value, allow }: {
   qkey: string; qa: QaRuntime; answer?: { hasPhoto?: boolean; updatedAt?: number };
-  value: unknown;
+  value: unknown; allow?: boolean;
 }) {
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -60,6 +60,7 @@ function QuestionPhoto({ qkey, qa, answer, value }: {
   const readOnly = qa.readOnly;
   const hasPhoto = !!answer?.hasPhoto || !!preview;
   const hasValue = !(value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0));
+  if (!allow && !hasPhoto) return null;
 
   async function pick(file: File | undefined) {
     if (!file) return;
@@ -129,7 +130,7 @@ function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: 
           onClick={() => save(short.trim())}>Save answer</button>
         <AnswerFeedback answer={answer} />
       </div>
-      <QuestionPhoto qkey={key} qa={qa} answer={answer} value={short.trim()} />
+      <QuestionPhoto qkey={key} qa={qa} answer={answer} value={short.trim()} allow={!!q.allowPhoto} />
       {hint}
     </div>;
   }
@@ -149,7 +150,7 @@ function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: 
         ))}
       </fieldset>
       <AnswerFeedback answer={answer} />
-      <QuestionPhoto qkey={key} qa={qa} answer={answer} value={selected} />
+      <QuestionPhoto qkey={key} qa={qa} answer={answer} value={selected} allow={!!q.allowPhoto} />
       {hint}
     </div>;
   }
@@ -166,7 +167,7 @@ function QuestionAnswer({ q, qa }: { q: GuidingQuestion & { key?: string }; qa: 
       ))}
     </fieldset>
     <AnswerFeedback answer={answer} />
-    <QuestionPhoto qkey={key} qa={qa} answer={answer} value={value} />
+    <QuestionPhoto qkey={key} qa={qa} answer={answer} value={value} allow={!!q.allowPhoto} />
     {hint}
   </div>;
 }

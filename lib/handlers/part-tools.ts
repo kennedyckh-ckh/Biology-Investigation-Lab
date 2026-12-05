@@ -1,11 +1,12 @@
 import { route, bad, notFound, str, partNo, type Ctx } from "../router";
-import { get, run, now, num } from "../db";
+import { all, get, run, tx, now, num, audit } from "../db";
 import { requireStudent, assertStudentCanRead, assertStudentCanEdit, ownSetupSession, ownSession, mustBeActive, requireTeacher } from "../authz";
 import { partTitle, LIMITS, isAnswerable, choicesOf, isGraded, QUESTION_TYPES, type GuidingQuestion } from "../constants";
 import { receiveInstructionFile, removeInstructionFile } from "../instruction-files";
 import { extractPdfText } from "../pdf-text";
 import { passagesFromText, nudgeReply } from "../hintbot";
-import { chatEnabled, chatName, partConfig } from "../sessions";
+import { chatEnabled, chatName, partConfig, setQuestions, touchDesignTemplate } from "../sessions";
+import { parseInstructionsDocx } from "../docx-import";
 import { answerQuestion, answersFor, findQuestion, questionsOf } from "../questions";
 import { deleteImageFile, entriesWhere, readImage, saveImage } from "../entries";
 import { docx, type DocBlock } from "../docx";
@@ -177,6 +178,8 @@ route("POST", "/student/parts/:n/answers", (ctx) => {
   if (!found) throw notFound("That question is not part of this part any more.");
   if (!isAnswerable(found.question.type)) throw bad("This question does not take an answer.", "question_not_answerable");
   const { value, correct } = answerQuestion(found.question, ctx.body?.value);
+  const wantsPhoto = "image" in (ctx.body ?? {}) && ctx.body.image !== null && ctx.body.image !== "";
+  if (wantsPhoto && !found.question.allowPhoto) throw bad("This question does not accept a photo.", "photo_not_allowed");
   const studentId = num(sc.student.id);
   const old = get("SELECT image_file FROM question_responses WHERE student_id=? AND part=? AND question_key=?", studentId, part, key);
   const oldFile = old?.image_file ? String(old.image_file) : null;
@@ -388,9 +391,64 @@ function questionBlocks(q: GuidingQuestion, number: number): DocBlock[] {
       }).join("\n"),
     });
   }
-  out.push({ kind: "meta", text: `Format: ${format}${isGraded(q.type) && !(q.correct?.length) ? " · no answer key set" : ""}` });
+  out.push({ kind: "meta", text: `Format: ${format}${q.allowPhoto ? " · photo allowed" : ""}${isGraded(q.type) && !(q.correct?.length) ? " · no answer key set" : ""}` });
   return out;
 }
+
+/* ---------------- Teacher: import a Word instructions file ---------------- */
+
+async function readUpload(req: Request, max = 20 * 1024 * 1024): Promise<Buffer> {
+  const declared = Number(req.headers.get("content-length"));
+  if (declared > max) throw bad("That Word file is too large (max 20 MB).");
+  const buf = Buffer.from(await req.arrayBuffer());
+  if (!buf.length) throw bad("Choose a Word file to import.");
+  if (buf.length > max) throw bad("That Word file is too large (max 20 MB).");
+  if (buf.subarray(0, 2).toString("latin1") !== "PK") throw bad("Choose a .docx file downloaded from this system.");
+  return buf;
+}
+
+route("POST", "/teacher/sessions/:id/import-instructions", async (ctx) => {
+  const s = ownSetupSession(ctx, ctx.params.id);
+  mustBeActive(s);
+  const sid = num(s.id);
+  const buf = await readUpload(ctx.req);
+  let parsed;
+  try {
+    parsed = parseInstructionsDocx(buf);
+  } catch (error) {
+    throw bad(error instanceof Error ? error.message : "That Word file could not be read.", "docx_unreadable");
+  }
+  const parts = [...parsed.parts];
+  while (parts.length < 3) parts.push({ title: "", instructions: "", webLink: "", tasks: [], questions: [] });
+
+  const removeFiles: string[] = [];
+  tx(() => {
+    for (let i = 0; i < 3; i++) {
+      const part = i + 1;
+      const p = parts[i];
+      run("UPDATE session_parts SET instructions=?, web_link=?, title=? WHERE session_id=? AND part=?", p.instructions, p.webLink, p.title, sid, part);
+      setQuestions(sid, part, p.questions);
+      run(
+        "INSERT INTO part_instruction_blocks(session_id,part,blocks_json) VALUES(?,?,?) ON CONFLICT(session_id,part) DO UPDATE SET blocks_json=excluded.blocks_json",
+        sid, part, JSON.stringify(p.tasks.map((t) => ({ id: t.id, title: t.title, text: t.text, webLink: t.webLink, questions: t.questions })))
+      );
+      for (const row of all("SELECT task_id,storage_name FROM task_instruction_attachments WHERE session_id=? AND part=?", sid, part)) {
+        removeFiles.push(String(row.storage_name));
+      }
+      for (const row of all("SELECT storage_name FROM extra_instruction_files WHERE session_id=? AND part=? AND kind='task_pdf'", sid, part)) {
+        removeFiles.push(String(row.storage_name));
+      }
+      run("DELETE FROM task_instruction_attachments WHERE session_id=? AND part=?", sid, part);
+      run("DELETE FROM extra_instruction_files WHERE session_id=? AND part=? AND kind='task_pdf'", sid, part);
+    }
+    touchDesignTemplate(sid);
+    audit("staff", ctx.auth.staff!.id, "session.import_word", `session:${sid}`);
+  });
+  removeFiles.forEach(removeInstructionFile);
+  const countTasks = parts.slice(0, 3).reduce((n, p) => n + p.tasks.length, 0);
+  const countQuestions = parts.slice(0, 3).reduce((n, p) => n + p.questions.length + p.tasks.reduce((m, t) => m + t.questions.length, 0), 0);
+  return { ok: true, summary: { title: parsed.title, parts: 3, tasks: countTasks, questions: countQuestions } };
+}, { binary: true });
 
 route("GET", "/teacher/sessions/:id/export-instructions.docx", (ctx) => {
   requireTeacher(ctx);

@@ -249,7 +249,7 @@ function questionList(raw: unknown, max: number, label: string): GuidingQuestion
   const out = (raw as unknown[]).map((value) => {
     if (typeof value !== "string" && (!value || typeof value !== "object" || Array.isArray(value))) throw bad(`${label} must be text or question objects.`);
     if (value && typeof value === "object") {
-      const v = value as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown };
+      const v = value as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown; allowPhoto?: unknown };
       const type = v.type === "mc" || v.type === "checkbox" || v.type === "tf" || v.type === "short" || v.type === "long" ? v.type : "text";
       let options: string[] | undefined;
       if (type === "mc" || type === "checkbox") {
@@ -274,6 +274,7 @@ function questionList(raw: unknown, max: number, label: string): GuidingQuestion
         ...(options ? { options } : {}),
         ...(isGraded(type) && correct.length ? { correct } : {}),
         qid,
+        ...(v.allowPhoto === true && type !== "text" ? { allowPhoto: true } : {}),
       } as GuidingQuestion;
     }
     const q = normaliseQuestion(str(value, LIMITS.guidingQuestionMax, label, { optional: true }));

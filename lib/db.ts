@@ -107,7 +107,8 @@ CREATE TABLE IF NOT EXISTS session_questions(
   session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
   part INTEGER NOT NULL,
   position INTEGER NOT NULL,
-  text TEXT NOT NULL
+  text TEXT NOT NULL,
+  allow_photo INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS question_chat(
   session_id INTEGER NOT NULL,
@@ -467,6 +468,7 @@ function migrate(db: DB) {
   // Stable question IDs, answer keys and the optional per-question hint bot.
   if (!qCols.has("qid")) db.exec("ALTER TABLE session_questions ADD COLUMN qid TEXT NOT NULL DEFAULT ''");
   if (!qCols.has("correct_json")) db.exec("ALTER TABLE session_questions ADD COLUMN correct_json TEXT NOT NULL DEFAULT '[]'");
+  if (!qCols.has("allow_photo")) db.exec("ALTER TABLE session_questions ADD COLUMN allow_photo INTEGER NOT NULL DEFAULT 0");
   const responseCols = new Set(db.prepare("PRAGMA table_info(question_responses)").all().map((c) => String(c.name)));
   if (!responseCols.has("image_file")) db.exec("ALTER TABLE question_responses ADD COLUMN image_file TEXT");
   const chatCols = new Set(db.prepare("PRAGMA table_info(part_chat)").all().map((c) => String(c.name)));

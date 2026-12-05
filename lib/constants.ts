@@ -28,6 +28,8 @@ export interface GuidingQuestion {
   correct?: number[];
   /** Stable identifier so a student's answer and a per-question hint bot survive editing. */
   qid?: string;
+  /** Teacher opt-in: allow students to attach one photo to this answer. */
+  allowPhoto?: boolean;
   /** Server-computed key (not stored). */
   key?: string;
 }
@@ -83,7 +85,7 @@ export const OPTION_MAX = 200;
 /** Accepts questions stored by earlier versions (plain strings) and normalises them. */
 export function normaliseQuestion(raw: unknown): GuidingQuestion {
   if (typeof raw === "string") return { text: raw, type: "text" };
-  const q = (raw ?? {}) as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown };
+  const q = (raw ?? {}) as { text?: unknown; type?: unknown; options?: unknown; correct?: unknown; qid?: unknown; allowPhoto?: unknown };
   const type: QuestionType = q.type === "mc" || q.type === "checkbox" || q.type === "tf" || q.type === "short" || q.type === "long" ? q.type : "text";
   const withChoices = type === "mc" || type === "checkbox";
   const options = withChoices && Array.isArray(q.options)
@@ -99,6 +101,7 @@ export function normaliseQuestion(raw: unknown): GuidingQuestion {
     ...(withChoices ? { options } : {}),
     ...(isGraded(type) && correct.length ? { correct } : {}),
     ...(qid ? { qid } : {}),
+    ...(q.allowPhoto ? { allowPhoto: true } : {}),
   };
 }
 

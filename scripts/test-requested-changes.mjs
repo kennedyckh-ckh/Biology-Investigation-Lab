@@ -47,7 +47,7 @@ const save = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{
     {text:"Which one is the control variable?",type:"mc",options:["Water volume","Towel type","Time"],correct:[0]},
     {text:"A control variable is kept the same.",type:"tf",correct:[0]},
     {text:"Which are measured in grams?",type:"checkbox",options:["Mass of water","Time","Volume"],correct:[0]},
-    {text:"Say why you repeat the trial.",type:"short"},
+    {text:"Say why you repeat the trial.",type:"short",allowPhoto:true},
     {text:"Explain your design in detail.",type:"long"},
   ],
   instructionBlocks:[{title:"Plan",text:"Write your plan.",webLink:"",questions:[{text:"What will you change?",type:"mc",options:["Towel","Water"]}]}]
@@ -62,6 +62,7 @@ const savedQs = d2.questions;
 ok("checkbox question keeps choices and key", savedQs[2].type==="checkbox" && savedQs[2].correct?.[0]===0);
 ok("short answer question kept", savedQs[3].type==="short");
 ok("extended response question kept", savedQs[4].type==="long");
+ok("photo is opt-in per question", savedQs[3].allowPhoto===true && !savedQs[0].allowPhoto);
 const bad = await api(t,"PUT",`/teacher/sessions/${sid}/parts/1`,{title:"x",instructions:"",webLink:"",questions:[{text:"Bad",type:"mc",options:["one"]}],instructionBlocks:[]});
 ok("MC needs two choices", bad.status===400);
 
@@ -100,6 +101,8 @@ const photo = await api(s,"GET",`/student/parts/1/answers/${encodeURIComponent(q
 ok("the question photo can be loaded", photo.status===200 && photo.headers.get("content-type")==="image/png");
 const teacherAnswers = (await api(t,"GET",`/teacher/sessions/${sid}/students/${(await api(s,"GET","/student/state")).json.student.id}/parts/1/answers`)).json;
 ok("teacher can review answers and photos", teacherAnswers.items.some((i) => i.key===qkeys[3] && i.hasPhoto && i.imageUrl));
+const deniedPhoto = await api(s,"POST","/student/parts/1/answers",{key:qkeys[0],value:0,image:PNG});
+ok("a question without photo permission refuses a photo", deniedPhoto.status===400 && deniedPhoto.json.error==="photo_not_allowed");
 const removePhoto = await api(s,"POST","/student/parts/1/answers",{key:qkeys[3],value:"Because one trial can be an outlier.",image:null});
 ok("student can remove a question photo", removePhoto.status===200 && removePhoto.json.hasPhoto===false);
 ok("removed question photo is gone", (await api(s,"GET",`/student/parts/1/answers/${encodeURIComponent(qkeys[3])}/image`)).status===404);
@@ -128,6 +131,22 @@ const teacherXml = teacherFiles["word/document.xml"]?.toString() ?? "";
 ok("teacher can download all instructions in Word", teacherDoc.status===200 && !!teacherXml);
 ok("Word instructions include parts, tasks and questions", teacherXml.includes("Team Design Lab") && teacherXml.includes("Plan") && teacherXml.includes("control variable"));
 ok("Word instructions mark the answer key", teacherXml.includes("answer"));
+
+// Import the exported Word file into a fresh session and verify the setup is rebuilt.
+const importedSession = (await api(t,"POST","/teacher/sessions",{title:"Imported from Word"})).json;
+const importRes = await fetch(`${BASE}/api/teacher/sessions/${importedSession.id}/import-instructions`,{
+  method:"POST",
+  headers:{Cookie:Object.entries(t.cookies).map(([k,v])=>`${k}=${v}`).join("; "),"Content-Type":"application/octet-stream","X-Instruction-Filename":encodeURIComponent("instructions.docx")},
+  body: teacherDoc.buf,
+});
+const importJson = await importRes.json();
+ok("Word instructions file imports", importRes.status===200 && importJson.summary.tasks===1 && importJson.summary.questions>=6);
+const importedDetail = (await api(t,"GET",`/teacher/sessions/${importedSession.id}`)).json;
+ok("import restores the custom part name", importedDetail.parts[0].title==="Team Design Lab");
+ok("import restores the task block", importedDetail.parts[0].instructionBlocks.length===1 && importedDetail.parts[0].instructionBlocks[0].title==="Plan");
+ok("import restores question formats and keys", importedDetail.parts[0].questions[0].type==="mc" && importedDetail.parts[0].questions[0].correct?.[0]===0 && importedDetail.parts[0].questions[1].type==="tf");
+ok("import restores the extended response", importedDetail.parts[0].questions[4].type==="long");
+ok("import keeps the photo opt-in", importedDetail.parts[0].questions[3].allowPhoto===true);
 
 // Hint chatbot
 const pdf = HINT_PDF;

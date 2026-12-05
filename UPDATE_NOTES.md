@@ -55,12 +55,18 @@ These changes are in the files in this folder. Nothing has been pushed to GitHub
 - After starting, the normal workspace appears with the countdown.
 
 ## 10. Photos in guiding-question answers
-- Every answerable guiding question now has **📷 Attach a photo** (PNG/JPEG/WebP, auto-resized in the browser and stored server-side).
+- The photo option is **per question and off by default**: tick **Allow students to attach a photo to this answer** in Setup. Only ticked questions show **📷 Attach a photo** (PNG/JPEG/WebP, auto-resized in the browser and stored server-side).
 - The photo is saved with the answer, can be replaced or removed, and is protected by student/teacher permission checks.
 - Teachers see it under **Live monitor → Group progress → Individual → Answers**, alongside the answer and auto-marked result.
 - The option only enables after the question has an answer; photos are not auto-marked.
 
-## 11. New defaults for a new session
+## 11. Set up from a Word file
+- **Setup → Set up from a Word file** (teachers and Teacher Educators in a template) accepts the `.docx` from **Export → Instructions & questions (Word)** and rebuilds Parts 1–3: part names, overview text, links, task blocks, task text, guiding questions, formats, choices, answer keys and the “photo allowed” setting.
+- It replaces instructions/tasks/questions only. Student work, groups, stage settings, hint bots and shared part files are kept. Diagrams/PDFs cannot travel in a Word file and must be re-attached.
+- New parser: `lib/docx-import.ts` (ZIP + WordprocessingML, no extra package). Endpoint: `POST /api/teacher/sessions/:id/import-instructions`.
+- A confirmation explains the overwrite before importing, and the result reports how many tasks and questions were created.
+
+## 12. New defaults for a new session
 - Default groups are **Group 1** and **Group 2** (not Group A / B).
 - **Part 1 entry tags:** Overall design, Independent variable(s), Dependent variable(s), Control variables(s), Control, Measurement(s), Accuracy, Reliability.
 - **Part 1 design hints:** the eight definitions supplied (including “Paste a photo of your design” for Overall design).
@@ -70,16 +76,16 @@ These changes are in the files in this folder. Nothing has been pushed to GitHub
 - **Part 3 critique prompts:** Ask a clarifying question; Improve the accuracy of the data; Improve the reliability of the data. (The last list in the request was labelled Part 1 but followed the Part 3 tags; it is applied to Part 3. Part 2 keeps the original prompts.)
 - Setup has **Restore Part N default tags**, **Load Part N default hints** and **Restore Part N default prompts** for existing sessions.
 
-## 12. Cover page redesign and clipping fix
+## 13. Cover page redesign and clipping fix
 - Same information and the same sign-in / join forms, restyled in `app/page.tsx` and `app/globals.css`: deeper navy → indigo → teal gradient, soft animated aurora, fine grid, glass feature cards, gradient headline, premium access card and continue cards. Motion respects `prefers-reduced-motion`.
 - The headline now uses a fluid size (`clamp`) and looser line height, and the gradient word has padding, so “Scientific Investigations” is not clipped on narrow screens or at the gradient edge.
 - Only the **Faculty of Education, The University of Hong Kong** logo appears on the cover, in the **bottom-right corner of the white footer** (40px tall, 48px on wider screens), with no chip. The Innovations in Biology logo was removed from the cover footer; the masthead's top-left stays blank and only the “Biology inquiry workspace” label remains at the top-right. Asset: `public/hku-faculty-of-education.png`.
 - The masthead tagline is now **Biology inquiry workspace** (replacing “Collaborative science inquiry platform”), shown with the stage icon; the duplicate badge was removed from the hero.
 
-## 13. One AI-use wall, after the Class board
+## 14. One AI-use wall, after the Class board
 - “Using AI responsibly” and the AI-use declaration now share one **AI use** tab, placed after **Class board**. It appears when the teacher has shown either section; both stay on the same page.
 
-## 14. Teacher download: instructions and guiding questions (Word)
+## 15. Teacher download: instructions and guiding questions (Word)
 - **Export → Instructions & questions (Word)** produces a `.docx` with every part (custom names), overview text, links, shared file names, every task, and every guiding question — with formats, choices and correct answers marked “✓ answer”.
 - Route: `GET /api/teacher/sessions/:id/export-instructions.docx`.
 
@@ -93,7 +99,7 @@ npm run build
 npm start            # http://localhost:3000
 ```
 Existing suites still pass (312 + 96 + 119 + 42 checks). The new behaviour is covered by
-`scripts/test-requested-changes.mjs` (75 checks; run against a fresh database and a running server):
+`scripts/test-requested-changes.mjs` (83 checks; run against a fresh database and a running server):
 ```bash
 BASE=http://localhost:3100 DATA_DIR=./data-test npm start -- -p 3100   # in one terminal
 BASE=http://localhost:3100 node scripts/test-requested-changes.mjs

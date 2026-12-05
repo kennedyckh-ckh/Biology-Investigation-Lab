@@ -39,11 +39,72 @@ export function Setup({ session, onSaved }: { session: SessionDetail; onSaved: (
  */
 export function PartsSetup({ session, onSaved, disabled = false, forTemplate = false }: { session: SessionDetail; onSaved: () => void; disabled?: boolean; forTemplate?: boolean }) {
   return <>
+    <ImportInstructions sessionId={session.id} onSaved={onSaved} disabled={disabled} />
     {session.parts.map((p) => (
       <PartEditor key={p.part} sessionId={session.id} cfg={p} onSaved={onSaved} disabled={disabled}
         stageSettings={<StageSettings session={session} cfg={p} onSaved={onSaved} disabled={disabled} forTemplate={forTemplate} />} />
     ))}
   </>;
+}
+
+function ImportInstructions({ sessionId, onSaved, disabled }: { sessionId: number; onSaved: () => void; disabled: boolean }) {
+  const toast = useToast();
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [summary, setSummary] = useState<{ tasks: number; questions: number } | null>(null);
+  const [inputVersion, setInputVersion] = useState(0);
+
+  async function runImport() {
+    if (!file) return;
+    if (!confirm("Import this Word file? It will replace the overview, tasks and guiding questions in Parts 1–3 of this session. Entries, students and stage settings are kept. Attached diagrams and PDFs are not in a Word file, so re-attach them afterwards.")) return;
+    setBusy(true);
+    setError("");
+    setSummary(null);
+    try {
+      const res = await fetch(`/api/teacher/sessions/${sessionId}/import-instructions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream", "X-Instruction-Filename": encodeURIComponent(file.name) },
+        body: file,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || `Import failed (${res.status}).`);
+      setSummary(body.summary);
+      setFile(null);
+      setInputVersion((n) => n + 1);
+      toast(`Imported ${body.summary.tasks} tasks and ${body.summary.questions} questions`);
+      await onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The file could not be imported.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card space-y-3 border-dashed">
+      <WorkspaceHeading icon="upload">Set up from a Word file</WorkspaceHeading>
+      <p className="text-sm text-slate-600">
+        Upload a <b>.docx</b> downloaded from this system’s <b>Export → Instructions &amp; questions (Word)</b>. It rebuilds Parts 1–3, task blocks, guiding questions, choices, formats and answer keys. Student work and stage settings are not changed. Diagrams and PDFs stay as they are or need re-attaching.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <input key={inputVersion} type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="input min-w-0 max-w-sm" disabled={disabled || busy}
+          aria-label="Choose a Word instructions file"
+          onChange={(e) => {
+            const selected = e.target.files?.[0] ?? null;
+            const badType = selected && !/\.docx$/i.test(selected.name);
+            setFile(badType ? null : selected);
+            setError(badType ? "Choose a .docx file." : "");
+            setSummary(null);
+          }} />
+        <button type="button" className="btn-accent" disabled={!file || disabled || busy} onClick={runImport}>
+          {busy ? "Importing…" : "Import and set up"}
+        </button>
+      </div>
+      {summary && <p className="rounded-lg bg-emerald-50 p-2 text-sm text-emerald-900" role="status">Imported {summary.tasks} task{summary.tasks === 1 ? "" : "s"} and {summary.questions} guiding question{summary.questions === 1 ? "" : "s"}. Check the parts below.</p>}
+      {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+    </section>
+  );
 }
 
 function SessionSettings({ session, onSaved, disabled }: { session: SessionDetail; onSaved: () => void; disabled: boolean }) {
@@ -819,6 +880,12 @@ function QuestionList({ questions, onChange, disabled, taskNumber, sessionId, pa
             )}
 
             {q.type === "text" && <p className="mt-1.5 pl-5 text-xs text-slate-600">A discussion prompt. Students see it but do not type an answer here.</p>}
+            {isAnswerable(q.type) && (
+              <label className="mt-2 ml-5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-950">
+                <input type="checkbox" className="mt-0.5 accent-amber-700" checked={!!q.allowPhoto} disabled={disabled} onChange={(e) => update(i, { allowPhoto: e.target.checked || undefined })} />
+                <span>Allow students to attach a photo to this answer. Off by default; the photo button appears only on questions you tick.</span>
+              </label>
+            )}
             {q.type === "short" && <p className="mt-1.5 pl-5 text-xs text-slate-600">Students write a short answer. It is saved for the teacher but not auto-marked.</p>}
             {q.type === "long" && <p className="mt-1.5 pl-5 text-xs text-slate-600">Students write an extended response (up to 5,000 characters). It is saved for the teacher but not auto-marked.</p>}
 
